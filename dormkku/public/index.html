@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DormKKU — ค้นหาหอพักใกล้ ม.ขอนแก่น (demo)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>DormKKU <small>demo</small></h1>
+    <p id="stats" class="stats">กำลังโหลดข้อมูล…</p>
+  </header>
+
+  <section class="controls">
+    <input id="q" type="search" placeholder="ค้นหาชื่อหอพัก / โซน…" enterkeyhint="search">
+    <select id="zone">
+      <option value="">ทุกโซน</option>
+      <option>หลังมอ</option><option>กังสดาล</option><option>โคลัมโบ</option><option>โนนม่วง</option>
+    </select>
+    <input id="maxp" type="number" inputmode="numeric" min="0" step="500" placeholder="งบ ≤ บาท/เดือน">
+    <select id="sort">
+      <option value="updated">อัปเดตล่าสุดก่อน</option>
+      <option value="price-asc">ราคาน้อย → มาก</option>
+      <option value="price-desc">ราคามาก → น้อย</option>
+      <option value="name">ชื่อ A–Z</option>
+    </select>
+    <label class="chip"><input type="checkbox" id="onlypin"> เฉพาะที่มีพิกัดแผนที่</label>
+    <p id="smart" class="smartnote" role="status"></p>
+  </section>
+
+  <main>
+    <div id="map" role="application" aria-label="แผนที่หอพัก"></div>
+    <div id="list" aria-live="polite"></div>
+  </main>
+
+  <footer class="src">
+    ข้อมูลจริงจาก aroundkku.com (API สาธารณะ) + hongpak.in.th · ดึงเมื่อ 8 ธ.ค. 2569 ·
+    พิกัดจากหน้ารายหอของแต่ละเว็บ · เดโมเพื่อการเรียน SC310006
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+{
+  "verifiedAt": "2026-12-13",
+  "project": "เว็บค้นหาหอพักรอบ ม.ขอนแก่น (DormKKU)",
+  "sources": [
+    {
+      "name": "สถิติ มข. กองยุทธศาสตร์",
+      "url": "https://strategy.kku.ac.th/kku-stat-it/",
+      "type": "official_stats_pdf",
+      "counts": { "totalStudents": 39164, "undergrad": 33631, "newTotal": 10368, "newUndergrad": 8864 },
+      "updateFrequency": "ปีละ 1 ครั้ง (ปีการศึกษา 2568 สำรวจ 12 ก.ย. 2568)"
+    },
+    {
+      "name": "กองบริการหอพักนักศึกษา มข.",
+      "url": "https://dorm.kku.ac.th",
+      "type": "html_ssr_and_looker",
+      "counts": { "centralDorms": "25-26", "residents": 3650, "networkDorms": 9 },
+      "updateFrequency": "ปีละ 1-2 ครั้ง"
+    },
+    {
+      "name": "AroundKKU",
+      "url": "http://www.aroundkku.com/wp-json/wp/v2/properties",
+      "type": "rest_api_json",
+      "robotsTxt": "Disallow: /wp-admin/ (API allowed)",
+      "counts": { "total": 139, "staleSince2018": 40, "updatedIn2026": 6 },
+      "updateFrequency": "ไม่สม่ำเสมอ"
+    },
+    {
+      "name": "HongPak (ม.ขอนแก่น)",
+      "url": "https://www.hongpak.in.th/ที่พักรายเดือน/ม-ขอนแก่น/",
+      "type": "html_ssr",
+      "robotsTxt": "Allow /rooms/ (Disallow /clickad.php, /topup, etc.)",
+      "counts": { "total": 92, "extractedSample": 35, "updatedLastMonthApprox": 5 },
+      "hasVacancyBadge": false,
+      "updateFrequency": "รายวันเฉพาะ ~5% แรก ที่เหลือ 9 เดือนถึงหลายปี"
+    },
+    {
+      "name": "RentHub (ม.ขอนแก่น)",
+      "url": "https://www.renthub.in.th/อพาร์ทเม้นท์-ห้องพัก-หอพัก/ม-ขอนแก่น",
+      "type": "html_ssr",
+      "robotsTxt": "Allow: /",
+      "counts": { "monthly": 121, "daily": 40 },
+      "updateFrequency": "รายวัน (เลื่อนประกาศ)"
+    },
+    {
+      "name": "NaYoo (กังสดาล-มข.)",
+      "url": "https://nayoo.co/rent/apartments/khonkaen/kangsadan-samliam",
+      "type": "web_listing",
+      "robotsTxt": "Allow: / (Disallow /api/, /auth, /admin, /me, /demo)",
+      "counts": { "total": 157 },
+      "updateFrequency": "เป็นรอบก่อนเปิดภาคเรียน (ม.ค.-ก.พ. 2569)"
+    },
+    {
+      "name": "Facebook Group Around KKU",
+      "url": "https://www.facebook.com/groups/496864540361100/",
+      "type": "private_group_public_stats",
+      "counts": { "members": 131561, "postsToday": 12, "postsLastMonth": 358 },
+      "updateFrequency": "รายวัน"
+    }
+  ]
+}
