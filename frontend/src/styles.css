@@ -499,3 +499,57 @@ select {
   color: var(--muted);
   font-weight: 400;
 }
+
+/* ============ Responsive: tablet + desktop (Mobile First ขยายขึ้น — หัวข้อที่อาจารย์สอน) ============ */
+
+/* Tablet (≥720px): เนื้อหากว้างขึ้น, การ์ด 2 คอลัมน์, ฟิลเตอร์เต็มแถว 4 ช่อง */
+@media (min-width: 720px) {
+  .app-shell {
+    max-width: 1000px;
+  }
+  .app-main {
+    padding: 20px 24px 40px;
+  }
+  .app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 24px;
+  }
+  .nav-row {
+    margin: 0;
+  }
+  .filter-row {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .results {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+  .page h1 {
+    font-size: 1.5rem;
+  }
+}
+
+/* Desktop (≥1024px): การ์ด 3 คอลัมน์, หน้าอ่านจำกัดความกว้างเพื่อ typography */
+@media (min-width: 1024px) {
+  .app-shell {
+    max-width: 1240px;
+  }
+  .results {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .page {
+    max-width: 860px;
+    margin: 0 auto;
+  }
+  .app-main {
+    padding: 26px 28px 48px;
+  }
+  .card-img {
+    height: 170px;
+  }
+}
