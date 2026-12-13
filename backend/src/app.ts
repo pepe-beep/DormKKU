@@ -1,7 +1,9 @@
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
+import fs from "node:fs";
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { config } from "./config.js";
+import { BACKEND_ROOT, config } from "./config.js";
 import { listTables } from "./db/database.js";
 import { securityHeaders, hideErrors } from "./middleware/security.js";
 import { rateLimit } from "./middleware/rateLimit.js";
@@ -16,6 +18,8 @@ export interface AppOptions {
   /** override ค่า rate limit ในเทสต์ (หน่วย ms/จำนวนครั้ง) */
   rateLimitGlobal?: { windowMs: number; max: number };
   rateLimitAuth?: { windowMs: number; max: number };
+  /** โฟลเดอร์ frontend build (dist) ให้ backend เสิร์ฟเอง — deployment เครื่องเดียว/Termux */
+  frontendDist?: string;
 }
 
 export function createApp(db: DatabaseSync, opts: AppOptions = {}) {
@@ -56,6 +60,16 @@ export function createApp(db: DatabaseSync, opts: AppOptions = {}) {
   app.use(reportsRouter(db));
   app.use(alertsRouter(db));
   app.use(adminRouter(db));
+
+  // ---- Frontend build (deployment เครื่องเดียว เช่น Termux): ถ้ามี frontend/dist → เสิร์ฟเอง
+  const frontendDist = opts.frontendDist ?? path.resolve(BACKEND_ROOT, "..", "frontend", "dist");
+  if (fs.existsSync(path.join(frontendDist, "index.html"))) {
+    app.use(express.static(frontendDist, { maxAge: "1h", index: "index.html" }));
+    // SPA fallback: hash router ใช้ "/" เดียว แต่กัน refresh ตรง path อื่น (ไม่แตะ /api)
+    app.get(/^(?!\/api\/).*/, (_req, res) => {
+      res.sendFile(path.join(frontendDist, "index.html"));
+    });
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: "Not Found" });

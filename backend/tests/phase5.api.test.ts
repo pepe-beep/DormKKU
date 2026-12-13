@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db/database.js";
 import { hashPassword } from "../src/middleware/auth.js";
@@ -389,7 +392,7 @@ test("Phase 5: logout ทำ session หมดอายุจริง (me ต�
   }
 });
 
-test("Phase 5: PDPA policy endpoint สาธารณะ 200 + มีสิทธิ์ครบ 4 ข้อ", async () => {
+test("Phase 5: PDPA policy endpoint สาธารณะ 200 + มีสิทธิ์ครบ 4 ข้อ + /api/auth/session", async () => {
   const { server, fetchApi } = await startServer();
   try {
     const p = await fetchApi("/api/pdpa/policy");
@@ -403,5 +406,37 @@ test("Phase 5: PDPA policy endpoint สาธารณะ 200 + มีสิท�
     assert.equal(s.body.authenticated, false);
   } finally {
     closeServer(server);
+  }
+});
+
+test("Phase 5: serveFrontend — backend เสิร์ฟ frontend/dist ได้ (deployment เครื่องเดียว/Termux)", async () => {
+  const db = openDatabase(":memory:");
+  // จำลอง dist จริง: index.html + sw.js
+  const dist = mkdtempSync(join(tmpdir(), "dormkku-dist-"));
+  writeFileSync(join(dist, "index.html"), "<!doctype html><html><body>DormKKU SPA</body></html>");
+  writeFileSync(join(dist, "sw.js"), "self.addEventListener('fetch', () => {});");
+  const app = createApp(db, {
+    rateLimitGlobal: { windowMs: 60_000, max: 1000 },
+    rateLimitAuth: { windowMs: 60_000, max: 5 },
+    frontendDist: dist,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const home = await fetch(`${base}/`);
+    assert.equal(home.status, 200);
+    assert.ok((await home.text()).includes("DormKKU SPA"));
+    const sw = await fetch(`${base}/sw.js`);
+    assert.equal(sw.status, 200);
+    // API ยังตอบ JSON ปกติ (ไม่โดน fallback กลืน)
+    const api = await fetch(`${base}/api/health`);
+    assert.equal(api.status, 200);
+    assert.ok((api.headers.get("content-type") ?? "").includes("json"));
+    const api404 = await fetch(`${base}/api/nope`);
+    assert.equal(api404.status, 404);
+  } finally {
+    closeServer(server);
+    rmSync(dist, { recursive: true, force: true });
   }
 });
