@@ -39,7 +39,7 @@ async function main() {
     .prepare("SELECT id, name, image_url, lat, lng FROM dorms")
     .all() as Array<{ id: string; name: string; image_url: string; lat: number | null; lng: number | null }>;
 
-  const isLogo = (u: string) => /logo/i.test(u);
+  const isLogo = (u: string) => /logo|lokk/i.test(u); // จับ cropped-aroundkkulogo.png และ cropped-aroundkkulokkk.png (placeholder ประกาศไม่มีรูป)
   let imgUpd = 0, coordUpd = 0, matched = 0, unmatchedDorms: string[] = [];
 
   for (const dorm of dorms) {
@@ -58,6 +58,7 @@ async function main() {
     const img = pickImage(best.d);
     const sets: string[] = [];
     const args: (string | number)[] = [];
+    // กรอง logo ทั้งสองฝั่ง: ของ dorm เดิม และของ demo (เจ้าของโพสต์ไม่ใส่รูป → featuredmedia กลายเป็นโลโก้เว็บ)
     if (img && !isLogo(img) && (dorm.image_url === "" || isLogo(dorm.image_url))) {
       sets.push("image_url = ?");
       args.push(img);
