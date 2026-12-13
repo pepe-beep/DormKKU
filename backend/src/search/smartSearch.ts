@@ -140,7 +140,13 @@ export function smartSearch(db: DatabaseSync, params: SmartSearchParams): SmartS
   const args: (string | number)[] = [];
   if (params.zone) { where.push("zone = ?"); args.push(params.zone); }
   if (params.gender) { where.push("gender_policy = ?"); args.push(params.gender); }
-  if (params.dormType) { where.push("dorm_type = ?"); args.push(params.dormType); }
+  if (params.dormType) {
+    where.push("dorm_type = ?"); args.push(params.dormType);
+  } else {
+    // ขอบเขตโครงงาน (ล็อก 8 ธ.ค.): เฉพาะหอรอบนอก — ตัด "หอใน" (kku_central) ออกจากผลค้นเสมอ
+    // (คงอยู่ใน DB เพื่อเทียบราคายุติธรรม/benchmark; เรียกด้วย dormType=kku_central จึงเห็น)
+    where.push("dorm_type != 'kku_central'");
+  }
   if (params.freshness) { where.push("freshness_tier = ?"); args.push(params.freshness); }
   if (params.minPrice !== undefined) {
     where.push("COALESCE(monthly_equiv_min, price_min) >= ?"); args.push(params.minPrice);

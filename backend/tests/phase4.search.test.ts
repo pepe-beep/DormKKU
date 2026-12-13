@@ -76,7 +76,7 @@ const QUERIES: { label: string; params: Parameters<typeof smartSearch>[1]; check
   { label: "07 คาราโอเกะเว้นวรรค: non muang", params: { q: "non muang" }, check: (r) => r.results[0].id === "d5" ? "ok" : `top1=${r.results[0].id}` },
   { label: "08 ไทย: ประตูสีฐาน", params: { q: "ประตูสีฐาน" }, check: (r) => r.results[0].id === "d7" ? "ok" : `top1=${r.results[0].id}` },
   { label: "09 คาราโอเกะ: sithan", params: { q: "sithan" }, check: (r) => r.results[0].id === "d7" ? "ok" : `top1=${r.results[0].id}` },
-  { label: "10 งบ ≤1500 (หอใน มข. เทียบยุติธรรม)", params: { maxPrice: 1500 }, check: (r) => r.results[0]?.id === "d4" && r.total === 1 ? "ok" : `total=${r.total} top1=${r.results[0]?.id}` },
+  { label: "10 งบ ≤1500 (หอใน มข. เทียบยุติธรรม — เรียกชัด dormType)", params: { maxPrice: 1500, dormType: "kku_central" }, check: (r) => r.results[0]?.id === "d4" && r.total === 1 ? "ok" : `total=${r.total} top1=${r.results[0]?.id}` },
   { label: "11 ไทย: สามเหลี่ยม", params: { q: "สามเหลี่ยม" }, check: (r) => r.results[0].id === "d6" ? "ok" : `top1=${r.results[0].id}` },
   { label: "12 ชื่อเต็ม: หอพักกาซะลองเพลส", params: { q: "หอพักกาซะลองเพลส" }, check: (r) => r.results[0].id === "d3" ? "ok" : `top1=${r.results[0].id}` },
   { label: "13 คาราโอเกะชื่อหอ: gasalong place", params: { q: "gasalong place" }, check: (r) => r.results[0].id === "d3" ? "ok" : `top1=${r.results[0].id}` },
@@ -101,9 +101,10 @@ const QUERIES: { label: string; params: Parameters<typeof smartSearch>[1]; check
   },
   { label: "19 zone filter: หลังมอ", params: { zone: "หลังมอ" }, check: (r) => { const ids = r.results.map((x) => x.id).sort(); return JSON.stringify(ids) === JSON.stringify(["d2", "d8"]) ? "ok" : ids.join(","); } },
   {
-    label: "20 freshness+ราคาขึ้น: fresh_14d",
+    label: "20 freshness+ราคาขึ้น: fresh_14d (หอในถูกตัดตาม scope)",
     params: { freshness: "fresh_14d", sort: "price_asc" },
-    check: (r) => r.results[0].id === "d4" && r.results[1]?.id === "d12" ? "ok" : `top=${r.results.slice(0, 2).map((x) => x.id).join(",")}`,
+    // d4 (หอใน 660) ถูกตัดตามขอบเขต → ตัวถูกที่สุดที่เหลือคือ d12 (2,000) ตามด้วย d9 (2,200)
+    check: (r) => r.results[0].id === "d12" && r.results[1]?.id === "d9" ? "ok" : `top=${r.results.slice(0, 2).map((x) => x.id).join(",")}`,
   },
 ];
 
@@ -145,8 +146,17 @@ test("Phase 4: SQLi ปลอดภัยโดยโครงสร้าง (p
 });
 
 test("Phase 4: honesty — ราคาเทียบยุติธรรมหอใน มข. ผ่าน monthly_equiv_min", () => {
-  const r = smartSearch(db, { q: "หอพัก มข. 1", maxPrice: 1000 });
+  const r = smartSearch(db, { q: "หอพัก มข. 1", maxPrice: 1000, dormType: "kku_central" });
   assert.ok(r.results.some((x) => x.id === "d4"), "หอ มข. (660 บาท/เดือนเทียบเท่า) ต้องอยู่ในงบ 1000");
+});
+
+test("Phase 4: ขอบเขตโครงงาน — ค้น default ต้องไม่โชว์หอใน (kku_central) แต่โชว์หอเครือข่าย", () => {
+  // (ผู้ใช้ชี้ 14 ธ.ค.: dorm.kku.ac.th เป็นหอส่วนกลาง จะทับงาน/ขัด scope "เฉพาะหอรอบนอก")
+  const r = smartSearch(db, { q: "หอพัก" });
+  assert.ok(!r.results.some((x) => x.id === "d4"), "หอใน (d4) ห้ามโผล่ในผลค้น default");
+  assert.ok(r.results.some((x) => x.id === "d3"), "หอเครือข่าย (d3) = หอเอกชนรอบนอก ต้องอยู่");
+  const explicit = smartSearch(db, { dormType: "kku_central" });
+  assert.ok(explicit.results.some((x) => x.id === "d4"), "เรียก dormType=kku_central ชัดเจน → เห็นได้ (benchmark)");
 });
 
 test("Phase 4: ระยะทางจากแลนด์มาร์กถูกต้อง (pin พิกัด — คลาดเคลื่อนต้องจับได้)", () => {
