@@ -40,8 +40,24 @@
 ## D. ข้อจำกัดที่ยังเปิดไว้ (ส่งต่อ Phase 7–9)
 
 - renthub: SSR จริง JS-rendered → ได้ batch marker (ต้อง headless/GraphQL ซึ่งห้ามตามกติกา → คง status quo)
-- rentkrub/nayoo: list selector ยัง draft — ต้องจับ HTML จริงมาแก้ (เคารพ robots 100% ตลอด)
-- matcher `new_dorm` ใช้ watermark `crawlStartedAt` — ถ้ารัน crawl ขนานหลาย process ต้องเปลี่ยนเป็น watermark ต่อ source จาก `crawl_runs.finished_at`
+- ~~rentkrub/nayoo: list selector ยัง draft — ต้องจับ HTML จริงมาแก้ (เคารพ robots 100% ตลอด)~~ **ปิดแล้ว 13 ธ.ค. (รอบซ่อม backend — ดู §F)**
+- ~~matcher `new_dorm` ใช้ watermark ในหน่วยความจำ~~ **ปิดแล้ว 13 ธ.ค. — เปลี่ยนเป็น MAX(finished_at) จาก crawl_runs**
+
+## F. รอบซ่อม backend ค้าง/บั๊ก (13 ธ.ค. 2569 — ทำตาม objective "แก้ backend ที่ค้าง")
+
+จับ HTML จริงมาวิเคราะห์ก่อนทุกครั้ง (`scripts/inspect-sources.ts` — เคารพ robots.txt ทุกคำขอ, gaussian delay):
+
+| งาน | ก่อน → หลัง | รายละเอียด |
+|---|---|---|
+| rentkrub | ดึงได้ 0 → **การ์ดต่อการ์ด 30 ใบ/หน้า** | SSR จริงมี `#rkResults > a.rk-listing` พร้อม `data-compare-id` + ชื่อ/ที่อยู่/ราคา/รูป — record ต่อการ์ดโดยไม่แตะ `/Apt-view/` (robots ห้าม) · เบอร์/พิกัดเป็นค่าว่างตามจริง |
+| nayoo | batch 1 marker → **ต่อหอ** | list = ld+json ItemList (array ระดับบน!) 30 รายการ · detail = h1 + og:title→โซน + meta description→ที่อยู่+ราคาเริ่มต้น · **กับดักจริง:** `tel:` เดียวในหน้าคือเบอร์ platform NaYoo → ห้ามเก็บเป็นเบอร์หอ |
+| dormkku_official | fetch แล้วทิ้งเนื้อหา (ชื่อ generic "หอพัก มข. N") → **parse จริง** | ชื่อจริง "หอพักนักศึกษาหญิงที่ 1" · ค่าภาค 3,300 → 660/เดือน · เพศจาก h1 · กรองเมนู nav ออกจาก amenities |
+| matcher watermark | Date ในหน่วยความจำ → **MAX(finished_at) จาก crawl_runs** | อยู่รอดข้าม process + format 'YYYY-MM-DD HH:MM:SS' ตรงกับ updated_at (เดิม toISOString มี 'T' เทียบ string ผิด) |
+| cli parseArgs | รองรับเฉพาะ `--source X` → **รองรับ `--source=X` ด้วย** | บั๊กจริง: `--source=renthub` ถูกข้าม → วิ่ง all |
+| **dedupe 3 บั๊ก PK/canonical** (พบจาก crawl --force จริง) | | ① batch ชื่อคงที่ → id ซ้ำ → **UNIQUE constraint failed** (TTL เคยซ่อนไว้) → ตรวจ id ซ้ำก่อน INSERT ② **source row เดิมต้องเป็น canonical สูงสุด** (ชื่อแก้ใหม่ → id ใหม่ → สร้างหอซ้ำทิ้งกาก orphan) ③ ชื่อ same-source ต้อง prefer-new |
+| ทำความสะอาด | orphan 5 + nayoo batch marker เก่า 1 ล้างแล้ว | สถานะสุดท้าย: หอ 31 = dorm_sources 31 (ทุกหอมีต้นทางจริง) · price_history 24 |
+
+**เกณฑ์รับรอบซ่อม:** `59/59 tests` (เพิ่ม regression 2 เคส PK/canonical) · typecheck คลีน · crawl `--force` 6/6 แหล่ง **ล้มเหลว 0** · rentkrub พบ 30 ใหม่ 5 · nayoo ต่อหอ 30→ใหม่ 5 (ชื่อจริง+โซน+ราคา) · เบอร์ปลอม/ผิดรูปแบบ 0 (รวมเบอร์ platform NaYoo ไม่หลุด) · parser ยืนยันต่อไฟล์ HTML จริง (ไม่ใช่แค่ fixture) · renthub SSR JS-rendered คง status quo ตามกติกา
 
 ## E. ลายเซ็นตรวจรับ
 

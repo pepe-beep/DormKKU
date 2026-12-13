@@ -15,7 +15,9 @@ function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--source") { source = argv[++i] as SourceName | "all"; }
+    else if (a.startsWith("--source=")) { source = a.slice("--source=".length) as SourceName | "all"; }
     else if (a === "--limit") { limit = Number(argv[++i]) || 5; }
+    else if (a.startsWith("--limit=")) { limit = Number(a.slice("--limit=".length)) || 5; }
     else if (a === "--force") { force = true; }
     else if (!a.startsWith("--")) positional.push(a);
   }
@@ -34,7 +36,17 @@ async function main(): Promise<void> {
   const sources: SourceName[] = args.source === "all" ? [...ALL_SOURCE_NAMES] : [args.source];
 
   console.log(`[crawl] sources=${sources.join(",")} limit=${args.limit} force=${args.force}`);
-  const crawlStartedAt = new Date(); // watermark สำหรับ alert matcher
+  // watermark ของ alert matcher: ใช้ finished_at ล่าสุดของรอบที่เคย completed (เทียบ string กับ
+  // dorms.updated_at ซึ่งเป็น format 'YYYY-MM-DD HH:MM:SS' เดียวกัน) — ครั้งแรกใช้เวลาเริ่มรอบนี้
+  // (แก้ค้าง: เดิมใช้ Date ในหน่วยความจำ + toISOString มี 'T' ทำให้เทียบ string ผิดในวันเดียวกัน)
+  const crawlStartedAt = new Date();
+  const crawlStartedIso = crawlStartedAt.toISOString().slice(0, 19).replace("T", " ");
+  const prevDone = db
+    .prepare(
+      "SELECT MAX(finished_at) AS m FROM crawl_runs WHERE status = 'completed' AND finished_at IS NOT NULL"
+    )
+    .get() as { m: string | null };
+  const matcherSinceIso = prevDone.m ?? crawlStartedIso;
 
   for (const sourceName of sources) {
     const adapter = getAdapter(sourceName);
@@ -101,7 +113,7 @@ async function main(): Promise<void> {
 
   // ---- Alert Matcher หลัง crawl: จับคู่หอที่เปลี่ยนในรอบนี้กับ alerts ที่ active ----
   try {
-    const matcherResult = runAlertMatcher(db, crawlStartedAt.toISOString());
+    const matcherResult = runAlertMatcher(db, matcherSinceIso);
     console.log(
       `[crawl] alert matcher: ประเมิน ${matcherResult.alertsEvaluated} alert · ` +
       `เพิ่ม ${matcherResult.matchesInserted} match` +

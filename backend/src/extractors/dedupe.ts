@@ -155,9 +155,40 @@ export function upsertExtractedDorm(
     }
   }
 
-  const isNewDorm = dormId === null;
+  // ---- 2a-3) ตัวเชื่อมที่แข็งแรงที่สุด: source row เดิมชี้ dorm_id ใด → หอนั้นคือ canonical
+  // (บั๊กจริง 13 ธ.ค.: ชื่อหอถูกแก้ใหม่ → generateDormId ได้ id ใหม่ → สร้างหอซ้ำแล้วย้าย
+  //  dorm_sources ทิ้งหอเก่าเป็นกาก; phone/GPS ค้นไม่เจอเพราะ dorm.kku ไม่มีทั้งคู่)
+  if (!dormId && existingSource?.dorm_id) {
+    const cand = db
+      .prepare(
+        "SELECT id, name, zone, address, gender_policy, dorm_type, price_min, price_max, monthly_equiv_min, water_rate, electric_rate, deposit, lease_min_months, phone, line_id, lat, lng, image_url, amenities_json, availability_status, availability_source, freshness_tier, last_source_updated_at FROM dorms WHERE id = ?"
+      )
+      .get(existingSource.dorm_id) as DormRow | undefined;
+    if (cand) {
+      dormId = cand.id;
+      existingDorm = cand;
+    }
+  }
+
+  let isNewDorm = dormId === null;
   if (!dormId) {
     dormId = generateDormId(raw, phone);
+  }
+
+  // ---- 2b) กัน PK ชน (บั๊กจริงจาก crawl --force 13 ธ.ค.): record ไม่มีเบอร์/พิกัด
+  // (เช่น batch renthub / การ์ด rentkrub) ไม่มีทาง lookup canonical — ถ้า id ที่จะใช้มีอยู่แล้ว
+  // → ใช้เป็น canonical แล้วเปลี่ยนไป UPDATE (ห้าม INSERT ซ้ำ)
+  if (isNewDorm) {
+    const existed = db
+      .prepare(
+        "SELECT id, name, zone, address, gender_policy, dorm_type, price_min, price_max, monthly_equiv_min, water_rate, electric_rate, deposit, lease_min_months, phone, line_id, lat, lng, image_url, amenities_json, availability_status, availability_source, freshness_tier, last_source_updated_at FROM dorms WHERE id = ?"
+      )
+      .get(dormId) as DormRow | undefined;
+    if (existed) {
+      existingDorm = existed;
+      dormId = existed.id;
+      isNewDorm = false;
+    }
   }
 
   // ---- 3) merge ฟิลด์ ----
@@ -184,7 +215,10 @@ export function upsertExtractedDorm(
 
   const sameSource = Boolean(existingSource);
   const merged = {
-    name: pickString(existingDorm?.name ?? "", raw.name) || raw.name,
+    // แหล่งเดิมอัปเดตตัวเอง → ชื่อใหม่จากแหล่งชนะ (แก้ค้าง: ชื่อ generic เก่าจากบั๊กยังติดค้าง
+    // เพราะ pickString ให้ existing ชนะเสมอ) · ข้ามแหล่ง → ชื่อเดิมก่อนกันชื่อเปลี่ยนมั่ว
+    name:
+      sameSource && raw.name.trim() ? raw.name.trim() : pickString(existingDorm?.name ?? "", raw.name) || raw.name,
     zone: pickString(existingDorm?.zone ?? "", raw.zone),
     address: pickString(existingDorm?.address ?? "", raw.address),
     // ค่าเฉพาะเจาะจง ('female'/'male', 'kku_central'/'kku_network') มีน้ำหนักกว่า default ('any'/'private')

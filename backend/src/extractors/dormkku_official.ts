@@ -30,7 +30,13 @@ export function parseDormKkuDetail(html: string): Partial<RawDormRecord> {
   const genderPolicy = /หญิง/.test($("h1").first().text()) ? "female"
     : /ชาย/.test($("h1").first().text()) ? "male" : "any";
   const amenities = $("ul li, ol li").map((_, el) => $(el).text().trim()).get()
-    .filter((t) => t.length >= 4 && t.length <= 80).slice(0, 12);
+    // กรองเมนู nav ของเว็บที่โดน ul li ด้วย (บั๊กจริงจากหน้า dorm-1: "หน้าแรก/โครงสร้างหน่วยงาน/บุคลากร")
+    .filter((t) => {
+      if (t.length < 4 || t.length > 80) return false;
+      if (/^(หน้าแรก|โครงสร้างหน่วยงาน|บุคลากร|ติดต่อเรา|ข่าวประชาสัมพันธ์|ดาวน์โหลด|หน้าหลัก|sitemap)$/i.test(t)) return false;
+      return true;
+    })
+    .slice(0, 12);
   return {
     name: $("h1").first().text().trim(),
     address: "123 ม.16 ถ.มิตรภาพ ต.ในเมือง อ.เมือง จ.ขอนแก่น 40002",
@@ -113,22 +119,31 @@ export const dormkkuOfficialAdapter = {
       stats.itemsDiscovered += links.length;
       for (const link of links.slice(0, Math.min(ctx.limit, 25))) {
         try {
-          await ctx.http.fetchText(`${BASE}${link}`); // ตรวจว่าหน้ายังมีอยู่ (สุภาพ)
-          const name = `หอพัก มข. ${link.replace(/[^0-9]/g, "")}`;
+          // อ่านหน้าจริงแล้ว parse จริง (แก้ค้าง: เดิม fetch แล้วทิ้งเนื้อหา ใช้ชื่อ generic "หอพัก มข. N")
+          const detailRes = await ctx.http.fetchText(`${BASE}${link}`);
+          if (detailRes.status !== 200) throw new Error(`HTTP ${detailRes.status}`);
+          const parsed = parseDormKkuDetail(detailRes.body);
+          const num = link.replace(/[^0-9]/g, "");
+          const name = parsed.name || `หอพัก มข. ${num}`;
           const record: RawDormRecord = {
             sourceName: "dormkku_official",
-            sourceExternalId: `kku-${link.replace(/[^0-9]/g, "")}`,
+            sourceExternalId: `kku-${num}`,
             sourceUrl: `${BASE}${link}`,
-            name: `${name} (หอพักส่วนกลาง มข.)`,
+            name,
             zone: "ในมหาวิทยาลัย",
-            address: "123 ม.16 ถ.มิตรภาพ ต.ในเมือง อ.เมือง จ.ขอนแก่น 40002",
-            genderPolicy: /หญิง/.test(name) ? "female" : /ชาย/.test(name) ? "male" : "any",
+            address: parsed.address ?? "123 ม.16 ถ.มิตรภาพ ต.ในเมือง อ.เมือง จ.ขอนแก่น 40002",
+            genderPolicy: parsed.genderPolicy ?? "any",
             dormType: "kku_central",
-            priceMin: null, priceMax: null, monthlyEquivMin: null,
-            waterRate: "", electricRate: "", deposit: "", leaseMinMonths: null,
-            // ห้ามใส่เบอร์ศูนย์กลาง 043202841 ที่นี่ — เบอร์กลางไม่ใช่ key เฉพาะหอ
+            priceMin: null,
+            priceMax: null,
+            monthlyEquivMin: parsed.monthlyEquivMin ?? null,
+            waterRate: "", electricRate: "", deposit: "",
+            leaseMinMonths: null,
+            // ห้ามใส่เบอร์ศูนย์กลาง 043202841 — เบอร์กลางไม่ใช่ key เฉพาะหอ
             // (บั๊กจริงตอน smoke: phone-dedupe กลืน 5 หอส่วนกลางเป็นหอเดียว)
-            phone: "", lineId: "", lat: null, lng: null, imageUrl: "", amenities: [],
+            phone: "", lineId: "", lat: parsed.lat ?? null, lng: parsed.lng ?? null,
+            imageUrl: parsed.imageUrl ?? "",
+            amenities: parsed.amenities ?? [],
             availabilityStatus: "unverified", availabilitySource: "", sourceUpdatedAt: null,
           };
           const r = upsert(ctx, record);

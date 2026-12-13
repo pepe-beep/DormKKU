@@ -159,6 +159,54 @@ test("Phase 2: dedupe inserts a new dorm and source row", () => {
   db.close();
 });
 
+// (regression บั๊กจริง crawl --force 13 ธ.ค. 2569)
+test("Phase 2: dedupe record ไม่มีเบอร์/พิกัด upsert ซ้ำด้วย force ต้องเป็น updated ไม่ชน PK", () => {
+  const db = openDatabase(":memory:") as unknown as DatabaseSync;
+  // batch record แบบ renthub: ชื่อคงที่ ไม่มีเบอร์ ไม่มีพิกัด → id คำนวณซ้ำได้เดิมทุกรอบ
+  const raw = makeRaw({
+    sourceName: "renthub",
+    sourceExternalId: "kk-listing",
+    name: "RentHub — หอพักใกล้ มข. (0 รายการตรวจแล้ว)",
+    phone: "",
+    lat: null,
+    lng: null,
+    priceMin: null,
+    priceMax: null,
+  });
+  const r1 = upsertExtractedDorm(db, raw, { now: new Date(2026, 11, 13, 10, 0, 0), force: true });
+  assert.equal(r1.status, "new");
+  const r2 = upsertExtractedDorm(db, raw, { now: new Date(2026, 11, 13, 11, 0, 0), force: true });
+  assert.equal(r2.status, "updated", "ครั้งที่สองต้อง UPDATE ไม่ใช่ชน UNIQUE dorms.id");
+  assert.equal(r2.dormId, r1.dormId, "ต้องชี้ canonical หอเดิม");
+  const count = db.prepare("SELECT COUNT(*) AS n FROM dorms").get() as { n: number };
+  assert.equal(count.n, 1, "ห้ามสร้าง dorm ซ้ำ");
+  db.close();
+});
+
+// (regression บั๊กจริง 13 ธ.ค. 2569: ชื่อหอแก้ใหม่ → ไม่มีเบอร์/พิกัด → สร้าง dorm ใหม่ทิ้งของเก่า)
+test("Phase 2: dedupe ใช้ dorm_sources.dorm_id เดิมเป็น canonical เมื่อไม่มีเบอร์/พิกัด", () => {
+  const db = openDatabase(":memory:") as unknown as DatabaseSync;
+  const base = makeRaw({
+    sourceName: "dormkku_official",
+    sourceExternalId: "kku-1",
+    name: "หอพัก มข. 1 (หอพักส่วนกลาง มข.)", // ชื่อ generic จากบั๊กเดิม
+    phone: "",
+    lat: null,
+    lng: null,
+  });
+  const r1 = upsertExtractedDorm(db, base, { now: new Date(2026, 11, 13, 9, 0, 0) });
+  assert.equal(r1.status, "new");
+  // รอบถัดไป: หน้าจริงให้ชื่อจริง (มาจาก h1) — ชื่อต่าง → id ใหม่ แต่ source row ชี้หอเดิม
+  const renamed = { ...base, name: "หอพักนักศึกษาหญิงที่ 1", sourceUpdatedAt: "2026-12-13" };
+  const r2 = upsertExtractedDorm(db, renamed, { now: new Date(2026, 11, 13, 10, 0, 0), force: true });
+  assert.equal(r2.dormId, r1.dormId, "ต้องอัปเดตหอเดิมผ่าน source row ไม่สร้างใหม่");
+  const count = db.prepare("SELECT COUNT(*) AS n FROM dorms").get() as { n: number };
+  assert.equal(count.n, 1, "ห้ามทิ้ง orphan");
+  const name = (db.prepare("SELECT name FROM dorms WHERE id = ?").get(r1.dormId) as { name: string }).name;
+  assert.equal(name, "หอพักนักศึกษาหญิงที่ 1", "ชื่อใหม่จากแหล่งเดิมต้องชนะ (sameSource prefer-new)");
+  db.close();
+});
+
 test("Phase 2: dedupe skips unchanged records within 7-day TTL", () => {
   const db = openDatabase(":memory:") as unknown as DatabaseSync;
   const now = new Date(2026, 11, 13);

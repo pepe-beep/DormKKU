@@ -1,41 +1,79 @@
-// NaYoo adapter — Public HTML เท่านั้น (ห้ามแตะ /api/, /auth, /admin, /me, /demo ตาม robots.txt)
-// List: /rent/apartments/khonkaen (+ pagination) — การ์ด a[href*="apartment-detail"]
-// Draft selectors (verify ตอน smoke crawl): Next.js App Router SSR
+// NaYoo adapter — ต่อหอ (อัปเกรดจาก batch 13 ธ.ค. 2569 หลังจับ HTML จริง)
+// robots: ห้าม /api/, /auth, /admin, /me, /demo — หน้า list/detail เป็น public HTML อนุญาต
+// List: ld+json ItemList (30 รายการ/หน้า, url+name canonical มั่นคง)
+// Detail: <h1> ชื่อ · og:title → โซน ("... มข - <โซน> ขอนแก่น | NaYoo")
+//         · meta description → ที่อยู่ + "ราคาเริ่มต้น N บาท"
+// ซื่อสัตย์: tel: ในหน้าเป็นเบอร์ platform NaYoo (footer "ติดต่อเรา") — ห้ามเก็บเป็นเบอร์หอ
+//           คำ ว่าง/เต็ม ใน payload เป็น i18n dictionary ไม่ใช่สถานะหอ → unverified เสมอ
 import { load } from "cheerio";
 import type { CrawlContext, CrawlStats, RawDormRecord } from "./types.js";
 
-const LIST_URL = "https://nayoo.co/rent/apartments/khonkaen";
+const LIST_URL = "https://nayoo.co/rent/apartments/khonkaen/kangsadan-samliam";
 
-/** เก็บลิงก์หอจากหน้ารวม (public HTML เท่านั้น — ห้ามยิง /api/ ของ nayoo) */
-export function parseNayooList(html: string): string[] {
-  const $ = load(html);
-  const links = new Set<string>();
-  $("a[href*=\"/rent/apartment-detail\"], a[href*=\"/rent/apartments/\"]").each((_, a) => {
-    const href = $(a).attr("href") ?? "";
-    if (/\/api\/|\/auth|\/admin|\/me\/|\/demo/.test(href)) return; // robots ห้าม
-    if (!/apartment-detail/.test(href)) return;
-    links.add(href.startsWith("http") ? href : `https://nayoo.co${href}`);
-  });
-  return [...links];
+export interface NayooListItem {
+  url: string;
+  name: string;
 }
 
-/** parse ราคาจากการ์ด/หน้า (฿ หรือ บาท/เดือน) */
-export function parseNayooPrices(html: string): number[] {
-  const matches = html.match(/฿\s*([\d,]{4,7})|([\d,]{4,7})\s*บาท\/เดือน/g) ?? [];
-  return matches
-    .map((s) => Number(s.replace(/[^\d]/g, "")))
-    .filter((p) => p >= 1000 && p <= 50000);
+/** รายชื่อหอจาก ld+json ItemList ของหน้า list (มั่นคงกว่า anchors) */
+export function parseNayooList(html: string): NayooListItem[] {
+  const $ = load(html);
+  const out = new Map<string, NayooListItem>();
+  $('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      // หน้าจริง 13 ธ.ค.: ld+json เป็น array ระดับบน ([{Organization,...},{CollectionPage, BreadcrumbList}])
+      // และ ItemList ซ้อนอยู่ใน node ภายใน (mainEntity หรือ itemListElement ตรง ๆ)
+      const parsed = JSON.parse($(el).text()) as unknown;
+      const nodes: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+      for (const node of nodes) {
+        if (!node || typeof node !== "object") continue;
+        const n = node as {
+          itemListElement?: Array<{ url?: string; name?: string }>;
+          mainEntity?: { itemListElement?: Array<{ url?: string; name?: string }> };
+        };
+        const items = n.mainEntity?.itemListElement ?? n.itemListElement;
+        if (!Array.isArray(items)) continue;
+        for (const it of items) {
+          if (it.url && it.name && !out.has(it.url)) out.set(it.url, { url: it.url, name: it.name });
+        }
+      }
+    } catch {
+      // ld+json ที่ parse ไม่ได้ — ข้าม
+    }
+  });
+  return [...out.values()];
 }
 
-/** parse ชื่อหอจากการ์ดในหน้ารวม */
-export function parseNayooNames(html: string): string[] {
+export interface NayooDetail {
+  name: string;
+  zone: string;
+  address: string;
+  priceMin: number | null;
+}
+
+/** ชื่อ/โซน/ที่อยู่/ราคาจากหน้า detail (SSR: h1 + og:title + meta description) */
+export function parseNayooDetail(html: string): NayooDetail {
   const $ = load(html);
-  const names = new Set<string>();
-  $("a[href*=\"apartment-detail\"]").each((_, a) => {
-    const t = ($(a).find("h3, h4, [class*=\"title\"]").first().text() || $(a).text()).trim().replace(/\s+/g, " ");
-    if (t.length >= 6 && t.length <= 80) names.add(t);
-  });
-  return [...names].slice(0, 60);
+  const name = $("h1").first().text().trim();
+  const ogTitle = ($('meta[property="og:title"]').attr("content") ?? "").trim();
+  // "... มข - กังสดาล - สามเหลี่ยม ขอนแก่น | NaYoo" → โซน = "กังสดาล - สามเหลี่ยม"
+  const zoneMatch = ogTitle.match(/มข\s*-\s*(.+?)\s+ขอนแก่น/);
+  const zone = zoneMatch ? zoneMatch[1].trim() : "";
+  const desc = ($('meta[name="description"]').attr("content") ?? "").trim();
+  // "ให้เช่า หอพักกมลเพลส มข - กังสดาล - สามเหลี่ยม ตำบลในเมือง อำเภอเมืองขอนแก่น จังหวัดขอนแก่น ราคาเริ่มต้น 3,600 บาท"
+  const priceMatch = desc.match(/ราคาเริ่มต้น\s*([\d,]+)\s*บาท/);
+  const priceMin = priceMatch ? Number(priceMatch[1].replace(/,/g, "")) : null;
+  let address = "";
+  if (desc && zone) {
+    const zi = desc.indexOf(zone);
+    if (zi >= 0) {
+      address = desc
+        .slice(zi + zone.length)
+        .replace(/ราคาเริ่มต้น[\s\S]*$/, "")
+        .trim();
+    }
+  }
+  return { name, zone, address, priceMin };
 }
 
 export const nayooAdapter = {
@@ -46,51 +84,55 @@ export const nayooAdapter = {
       itemsDiscovered: 0, itemsNew: 0, itemsUpdated: 0, itemsSkipped: 0, itemsFailed: 0,
       errorSummary: "",
     };
-    // NaYoo หน้ารวม SSR ให้ชื่อ+ราคาครบแล้ว (detail แยกต่อหอโหลดผ่าน JS) → เก็บระดับหน้ารวม
-    const names: string[] = [];
-    let prices: number[] = [];
+
+    let items: NayooListItem[] = [];
     try {
-      for (let page = 1; page <= 3; page++) {
-        const url = page <= 1 ? LIST_URL : `${LIST_URL}/page/${page}`;
-        const res = await ctx.http.fetchText(url);
-        if (res.status !== 200) break;
-        const pageNames = parseNayooNames(res.body);
-        if (pageNames.length === 0) break;
-        names.push(...pageNames);
-        prices = prices.concat(parseNayooPrices(res.body));
-        if (names.length >= ctx.limit) break;
-      }
+      const res = await ctx.http.fetchText(LIST_URL);
+      if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+      items = parseNayooList(res.body);
     } catch (err) {
       stats.errorSummary = `discovery: ${err instanceof Error ? err.message : err}`;
     }
-    const uniqueNames = [...new Set(names)];
-    stats.itemsDiscovered = uniqueNames.length;
-    ctx.log(`nayoo: found ${uniqueNames.length} names on listing pages`);
+    stats.itemsDiscovered = items.length;
+    ctx.log(`nayoo: ld+json ItemList มี ${items.length} หอ`);
 
-    if (uniqueNames.length === 0) return stats;
-    const record: RawDormRecord = {
-      sourceName: "nayoo",
-      sourceExternalId: "kk-listing",
-      sourceUrl: LIST_URL,
-      name: `NaYoo — หอพักขอนแก่น (${uniqueNames.length} รายการตรวจแล้ว)`,
-      zone: "รอบ มข.",
-      address: "",
-      genderPolicy: "any",
-      dormType: "private",
-      priceMin: prices.length ? Math.min(...prices.filter((p) => p >= 1000)) : null,
-      priceMax: prices.length ? Math.max(...prices) : null,
-      monthlyEquivMin: null,
-      waterRate: "", electricRate: "", deposit: "", leaseMinMonths: null,
-      phone: "", lineId: "", lat: null, lng: null, imageUrl: "", amenities: [],
-      availabilityStatus: "unverified", availabilitySource: "",
-      sourceUpdatedAt: new Date().toISOString().slice(0, 10),
-    };
-    try {
-      const r = upsert(ctx, record);
-      bump(stats, r);
-    } catch (err) {
-      stats.itemsFailed += 1;
-      stats.errorSummary = err instanceof Error ? err.message : String(err);
+    for (const item of items.slice(0, ctx.limit)) {
+      try {
+        const res = await ctx.http.fetchText(item.url);
+        if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+        const d = parseNayooDetail(res.body);
+        const name = d.name || item.name;
+        if (!name) throw new Error("ไม่พบชื่อหอ");
+        const record: RawDormRecord = {
+          sourceName: "nayoo",
+          sourceExternalId: item.url.split("/").filter(Boolean).pop() ?? item.url,
+          sourceUrl: item.url,
+          name,
+          zone: d.zone || "รอบ มข.",
+          address: d.address,
+          genderPolicy: "any",
+          dormType: "private",
+          priceMin: d.priceMin,
+          priceMax: null,
+          monthlyEquivMin: null,
+          waterRate: "", electricRate: "", deposit: "", leaseMinMonths: null,
+          phone: "", // SSR ไม่มีเบอร์หอ (tel: เป็นของ platform) — ซื่อสัตย์
+          lineId: "",
+          lat: null,
+          lng: null,
+          imageUrl: "",
+          amenities: [],
+          availabilityStatus: "unverified", // payload มีแต่ i18n dict ไม่ใช่สถานะจริง
+          availabilitySource: "",
+          sourceUpdatedAt: null,
+        };
+        const r = upsert(ctx, record);
+        bump(stats, r);
+      } catch (err) {
+        stats.itemsFailed += 1;
+        const msg = `${item.name}: ${err instanceof Error ? err.message : err}`;
+        stats.errorSummary = stats.errorSummary ? `${stats.errorSummary}; ${msg}` : msg;
+      }
     }
     return stats;
   },

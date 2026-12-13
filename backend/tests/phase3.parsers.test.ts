@@ -17,8 +17,8 @@ import {
   parseRentHubList,
   parseRentHubNames,
 } from "../src/extractors/renthub.js";
-import { parseRentKrubDetail } from "../src/extractors/rentkrub.js";
-import { parseNayooList, parseNayooPrices } from "../src/extractors/nayoo.js";
+import { parseRentKrubCards, parseRentKrubMaxPage } from "../src/extractors/rentkrub.js";
+import { parseNayooDetail, parseNayooList } from "../src/extractors/nayoo.js";
 import { normalizeThaiPhone } from "../src/extractors/validators.js";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
@@ -103,19 +103,36 @@ test("Phase 3: dormkku center links + network dorm names", () => {
 });
 
 // ---------- RentKrub ----------
-test("Phase 3: rentkrub detail — ld+json geo + ราคาจาก specs", () => {
-  const d = parseRentKrubDetail(fixture("rentkrub_detail.html"));
-  assert.equal(d.lat, 16.461);
-  assert.equal(d.lng, 102.829);
-  assert.equal(d.priceMin, 3000, "ราคาต่ำสุดจาก specs");
-  assert.equal(d.phone, "0855985524", "เบอร์จาก specs");
+test("Phase 3: rentkrub cards — การ์ด SSR ต่อการ์ด (id/ชื่อ/ที่อยู่/ราคา/รูป) โดยไม่แตะ /Apt-view/", () => {
+  const html = fixture("rentkrub_list.html");
+  const cards = parseRentKrubCards(html);
+  assert.equal(cards.length, 2, "การ์ด 2 ใบจาก fixture");
+  assert.equal(cards[0].externalId, "3827");
+  assert.equal(cards[0].name, "ภารดาเพลส");
+  assert.equal(cards[0].priceMin, 4200);
+  assert.ok(cards[0].address.includes("ในเมือง"));
+  assert.ok(cards[0].imageUrl.includes("apartment/thumb"));
+  assert.equal(cards[1].name, "น้ำทิพย์ 3");
+  assert.equal(cards[1].priceMin, 3000);
+  assert.equal(parseRentKrubMaxPage(html), 3, "pagination ?page=3 ถูกนับ");
+  // กับดัก robots: href /Apt-view/ ใน fixture ต้องไม่ถูกใช้เป็น sourceUrl ใด ๆ (adapter ใช้ url หน้า list)
+  assert.ok(cards.every((c) => !c.externalId.startsWith("/")));
 });
 
 // ---------- NaYoo ----------
-test("Phase 3: nayoo list — เก็บลิงก์ apartment-detail + ราคา และไม่ยิง /api/", () => {
-  const links = parseNayooList(fixture("nayoo_list.html"));
-  assert.ok(links.every((l) => l.includes("apartment-detail")), "ลิงก์ detail เท่านั้น");
-  assert.ok(!links.some((l) => l.includes("/api/")), "ห้ามมี /api/ หลุดมา");
-  const prices = parseNayooPrices(fixture("nayoo_list.html"));
-  assert.ok(prices.some((p) => p >= 2000), "มีราคาระดับหอพัก");
+test("Phase 3: nayoo list — ld+json ItemList ให้ url+name canonical", () => {
+  const items = parseNayooList(fixture("nayoo_list.html"));
+  assert.equal(items.length, 3, "รายการจาก ItemList (ไม่นับ anchor ซ้ำ)");
+  assert.ok(items[0].name.includes("AP apartment"));
+  assert.ok(items[1].url.includes("apartment-detail"));
+});
+
+test("Phase 3: nayoo detail — ชื่อ/โซน/ที่อยู่/ราคาจาก h1+og:title+meta desc · ห้ามจับเบอร์ platform", () => {
+  const d = parseNayooDetail(fixture("nayoo_detail.html"));
+  assert.equal(d.name, "หอพักกมลเพลส");
+  assert.equal(d.zone, "กังสดาล - สามเหลี่ยม");
+  assert.ok(d.address.includes("ตำบลในเมือง"), "ที่อยู่จาก meta description");
+  assert.equal(d.priceMin, 3600, "ราคาเริ่มต้นจาก meta description");
+  // กับดักจริง: tel: ใน footer เป็นเบอร์ NaYoo platform — parser ไม่มีฟิลด์เบอร์ให้จับอยู่แล้ว
+  assert.ok(!("phone" in d), "parseNayooDetail ต้องไม่มีช่องเบอร์ (กันจับเบอร์ platform)");
 });
