@@ -5,3 +5,8 @@ node_modules/
 .env
 .DS_Store
 Thumbs.db
+.ai_memory/
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+backend/dist/

@@ -1,0 +1,341 @@
+// DormKKU Extractor Dedupe (Phase 2)
+// Upsert ข้อมูลหอจากแหล่งต่าง ๆ ลง SQLite แบบ cross-source:
+// - TTL 7 วันต่อ (source, external_id) — ข้ามถ้ายังสดใหม่และ content ไม่เปลี่ยน
+// - จับคู่ canonical dorm ด้วยเบอร์โทรก่อน แล้วค่อย (พิกัดห่าง < 50 ม. + ชื่อคล้าย ≥ 0.8)
+// - merge เฉพาะช่องที่ดีกว่า/ว่างอยู่ และคงความซื่อสัตย์ของ availability_status
+import type { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import {
+  computeContentHash,
+  computeFreshnessTier,
+  haversineKm,
+  normalizeDormName,
+  normalizeThaiPhone,
+  stringSimilarity,
+} from "./validators.js";
+import type { RawDormRecord } from "./types.js";
+
+export interface UpsertOptions {
+  /** บังคับดึงซ้ำแม้ TTL ยังไม่หมด (--force) */
+  force?: boolean;
+  /** TTL วัน (default 7) */
+  ttlDays?: number;
+  /** เวลาปัจจุบัน inject ได้เพื่อทดสอบ */
+  now?: Date;
+}
+
+export interface UpsertResult {
+  status: "new" | "updated" | "skipped";
+  dormId: string;
+  reason?: string;
+}
+
+interface DormRow {
+  id: string;
+  name: string;
+  zone: string;
+  address: string;
+  gender_policy: string;
+  dorm_type: string;
+  price_min: number | null;
+  price_max: number | null;
+  monthly_equiv_min: number | null;
+  water_rate: string;
+  electric_rate: string;
+  deposit: string;
+  lease_min_months: number | null;
+  phone: string;
+  line_id: string;
+  lat: number | null;
+  lng: number | null;
+  image_url: string;
+  amenities_json: string;
+  availability_status: string;
+  availability_source: string;
+  freshness_tier: string;
+  last_source_updated_at: string | null;
+}
+
+function sha1(s: string): string {
+  return createHash("sha1").update(s).digest("hex");
+}
+
+function nowIso(now: Date): string {
+  return now.toISOString().slice(0, 19).replace("T", " ");
+}
+
+function isWithinTtl(fetchedAt: string, ttlDays: number, now: Date): boolean {
+  const t = new Date(fetchedAt.replace(" ", "T") + "Z").getTime();
+  if (Number.isNaN(t)) return false;
+  return now.getTime() - t < ttlDays * 86_400_000;
+}
+
+function generateDormId(raw: RawDormRecord, phone: string): string {
+  const base =
+    normalizeDormName(raw.name) || raw.sourceExternalId || "unknown";
+  const seed = `${base}|${phone}|${raw.lat ?? ""},${raw.lng ?? ""}`;
+  return `d-${sha1(seed).slice(0, 12)}`;
+}
+
+/** เลือกค่าที่ดีกว่า: ค่าเดิมว่าง → ค่าใหม่; ตัวเลข → เลือกช่วงกว้างสุด (min น้อยสุด, max มากสุด) */
+function pickString(existing: string, incoming: string | null | undefined): string {
+  const v = (incoming ?? "").trim();
+  return existing || v;
+}
+function pickNumber(existing: number | null, incoming: number | null, mode: "min" | "max" | "prefer-new"): number | null {
+  if (existing === null) return incoming;
+  if (incoming === null) return existing;
+  if (mode === "min") return Math.min(existing, incoming);
+  if (mode === "max") return Math.max(existing, incoming);
+  return incoming;
+}
+
+/**
+ * upsert ข้อมูลดิบ 1 หอจาก 1 แหล่ง
+ * คืน 'new' (หอใหม่), 'updated' (มีการเพิ่ม/แก้ข้อมูล) หรือ 'skipped' (TTL ยังไม่หมดและ content ไม่เปลี่ยน)
+ */
+export function upsertExtractedDorm(
+  db: DatabaseSync,
+  raw: RawDormRecord,
+  opts: UpsertOptions = {}
+): UpsertResult {
+  const now = opts.now ?? new Date();
+  const ttlDays = opts.ttlDays ?? 7;
+  const force = opts.force ?? false;
+
+  const phone = normalizeThaiPhone(raw.phone) ?? "";
+  const contentHash = computeContentHash(raw);
+  const normalized = normalizeDormName(raw.name);
+
+  // ---- 1) ดู source row เดิม (source_name, source_external_id) ----
+  const existingSource = db
+    .prepare(
+      "SELECT dorm_id, fetched_at, content_hash FROM dorm_sources WHERE source_name = ? AND source_external_id = ?"
+    )
+    .get(raw.sourceName, raw.sourceExternalId) as
+    | { dorm_id: string; fetched_at: string; content_hash: string }
+    | undefined;
+
+  if (
+    existingSource &&
+    !force &&
+    existingSource.content_hash === contentHash &&
+    isWithinTtl(existingSource.fetched_at, ttlDays, now)
+  ) {
+    return { status: "skipped", dormId: existingSource.dorm_id, reason: "ttl-fresh-unchanged" };
+  }
+
+  // ---- 2) หา canonical dorm ----
+  let dormId: string | null = null;
+  let existingDorm: DormRow | null = null;
+
+  if (phone) {
+    existingDorm = (db
+      .prepare("SELECT * FROM dorms WHERE phone = ? LIMIT 1")
+      .get(phone) as DormRow | undefined) ?? null;
+    if (existingDorm) dormId = existingDorm.id;
+  }
+  if (!dormId && raw.lat !== null && raw.lng !== null && normalized.length >= 4) {
+    const candidates = db
+      .prepare(
+        "SELECT * FROM dorms WHERE lat IS NOT NULL AND lng IS NOT NULL AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?"
+      )
+      .all(raw.lat - 0.001, raw.lat + 0.001, raw.lng - 0.001, raw.lng + 0.001) as unknown as DormRow[];
+    for (const cand of candidates) {
+      if (cand.lat === null || cand.lng === null) continue;
+      if (haversineKm(raw.lat, raw.lng, cand.lat, cand.lng) < 0.05) {
+        const sim = stringSimilarity(normalized, normalizeDormName(cand.name));
+        if (sim >= 0.8) {
+          dormId = cand.id;
+          existingDorm = cand;
+          break;
+        }
+      }
+    }
+  }
+
+  const isNewDorm = dormId === null;
+  if (!dormId) {
+    dormId = generateDormId(raw, phone);
+  }
+
+  // ---- 3) merge ฟิลด์ ----
+  const availability =
+    raw.availabilityStatus === "vacant" || raw.availabilityStatus === "full"
+      ? { status: raw.availabilityStatus, source: raw.availabilitySource || raw.sourceName }
+      : null;
+  const existingAvailability =
+    existingDorm && existingDorm.availability_status !== "unverified"
+      ? { status: existingDorm.availability_status, source: existingDorm.availability_source }
+      : null;
+  const chosenAvailability =
+    existingAvailability && !availability
+      ? existingAvailability
+      : availability ?? existingAvailability ?? { status: "unverified", source: "" };
+
+  const mergedSourceUpdated = (() => {
+    const a = existingDorm?.last_source_updated_at ?? null;
+    const b = raw.sourceUpdatedAt ?? null;
+    if (!a) return b;
+    if (!b) return a;
+    return a >= b ? a : b;
+  })();
+
+  const sameSource = Boolean(existingSource);
+  const merged = {
+    name: pickString(existingDorm?.name ?? "", raw.name) || raw.name,
+    zone: pickString(existingDorm?.zone ?? "", raw.zone),
+    address: pickString(existingDorm?.address ?? "", raw.address),
+    // ค่าเฉพาะเจาะจง ('female'/'male', 'kku_central'/'kku_network') มีน้ำหนักกว่า default ('any'/'private')
+    gender_policy:
+      raw.genderPolicy !== "any"
+        ? raw.genderPolicy
+        : (existingDorm?.gender_policy ?? "any"),
+    dorm_type:
+      raw.dormType !== "private"
+        ? raw.dormType
+        : (existingDorm?.dorm_type ?? "private"),
+    // source เดิมอัปเดตตัวเอง → ใช้ค่าใหม่; แหล่งใหม่เพิ่ม coverage → รวมช่วงราคากว้างสุด
+    price_min:
+      sameSource && raw.priceMin !== null ? raw.priceMin : pickNumber(existingDorm?.price_min ?? null, raw.priceMin, "min"),
+    price_max:
+      sameSource && raw.priceMax !== null ? raw.priceMax : pickNumber(existingDorm?.price_max ?? null, raw.priceMax, "max"),
+    monthly_equiv_min: pickNumber(existingDorm?.monthly_equiv_min ?? null, raw.monthlyEquivMin, "min"),
+    water_rate: pickString(existingDorm?.water_rate ?? "", raw.waterRate),
+    electric_rate: pickString(existingDorm?.electric_rate ?? "", raw.electricRate),
+    deposit: pickString(existingDorm?.deposit ?? "", raw.deposit),
+    lease_min_months: pickNumber(existingDorm?.lease_min_months ?? null, raw.leaseMinMonths, "prefer-new"),
+    phone: existingDorm?.phone || phone,
+    line_id: pickString(existingDorm?.line_id ?? "", raw.lineId),
+    lat: existingDorm?.lat ?? raw.lat,
+    lng: existingDorm?.lng ?? raw.lng,
+    image_url: pickString(existingDorm?.image_url ?? "", raw.imageUrl),
+    amenities_json: JSON.stringify([...new Set([...JSON.parse(existingDorm?.amenities_json ?? "[]") as string[], ...raw.amenities])]),
+    availability_status: chosenAvailability.status,
+    availability_source: chosenAvailability.source,
+    freshness_tier: computeFreshnessTier(mergedSourceUpdated, now),
+    last_source_updated_at: mergedSourceUpdated,
+  };
+  const mergedHash = sha1(JSON.stringify(merged));
+
+  // ---- 4) เขียนลง dorms ----
+  if (isNewDorm) {
+    db.prepare(
+      `INSERT INTO dorms (
+        id, name, zone, address, gender_policy, dorm_type, price_min, price_max,
+        monthly_equiv_min, water_rate, electric_rate, deposit, lease_min_months,
+        phone, line_id, lat, lng, image_url, amenities_json,
+        availability_status, availability_source, freshness_tier,
+        last_source_updated_at, content_hash, updated_at
+      ) VALUES (
+        @id, @name, @zone, @address, @gender_policy, @dorm_type, @price_min, @price_max,
+        @monthly_equiv_min, @water_rate, @electric_rate, @deposit, @lease_min_months,
+        @phone, @line_id, @lat, @lng, @image_url, @amenities_json,
+        @availability_status, @availability_source, @freshness_tier,
+        @last_source_updated_at, @content_hash, @updated_at
+      )`
+    ).run({
+      id: dormId,
+      name: merged.name,
+      zone: merged.zone,
+      address: merged.address,
+      gender_policy: merged.gender_policy,
+      dorm_type: merged.dorm_type,
+      price_min: merged.price_min,
+      price_max: merged.price_max,
+      monthly_equiv_min: merged.monthly_equiv_min,
+      water_rate: merged.water_rate,
+      electric_rate: merged.electric_rate,
+      deposit: merged.deposit,
+      lease_min_months: merged.lease_min_months,
+      phone: merged.phone,
+      line_id: merged.line_id,
+      lat: merged.lat,
+      lng: merged.lng,
+      image_url: merged.image_url,
+      amenities_json: merged.amenities_json,
+      availability_status: merged.availability_status,
+      availability_source: merged.availability_source,
+      freshness_tier: merged.freshness_tier,
+      last_source_updated_at: merged.last_source_updated_at,
+      content_hash: mergedHash,
+      updated_at: nowIso(now),
+    });
+  } else {
+    const changed = existingDorm !== null && mergedHash !== sha1(JSON.stringify({
+      name: existingDorm.name, zone: existingDorm.zone, address: existingDorm.address,
+      gender_policy: existingDorm.gender_policy, dorm_type: existingDorm.dorm_type,
+      price_min: existingDorm.price_min, price_max: existingDorm.price_max,
+      monthly_equiv_min: existingDorm.monthly_equiv_min,
+      water_rate: existingDorm.water_rate, electric_rate: existingDorm.electric_rate,
+      deposit: existingDorm.deposit, lease_min_months: existingDorm.lease_min_months,
+      phone: existingDorm.phone, line_id: existingDorm.line_id,
+      lat: existingDorm.lat, lng: existingDorm.lng, image_url: existingDorm.image_url,
+      amenities_json: existingDorm.amenities_json,
+      availability_status: existingDorm.availability_status,
+      availability_source: existingDorm.availability_source,
+      freshness_tier: existingDorm.freshness_tier,
+      last_source_updated_at: existingDorm.last_source_updated_at,
+    }));
+    db.prepare(
+      `UPDATE dorms SET
+        name = @name, zone = @zone, address = @address, gender_policy = @gender_policy,
+        dorm_type = @dorm_type, price_min = @price_min, price_max = @price_max,
+        monthly_equiv_min = @monthly_equiv_min, water_rate = @water_rate,
+        electric_rate = @electric_rate, deposit = @deposit, lease_min_months = @lease_min_months,
+        phone = @phone, line_id = @line_id, lat = @lat, lng = @lng, image_url = @image_url,
+        amenities_json = @amenities_json, availability_status = @availability_status,
+        availability_source = @availability_source, freshness_tier = @freshness_tier,
+        last_source_updated_at = @last_source_updated_at, content_hash = @content_hash,
+        updated_at = @updated_at
+      WHERE id = @id`
+    ).run({
+      id: dormId,
+      ...merged,
+      content_hash: mergedHash,
+      updated_at: nowIso(now),
+    });
+    if (!changed) {
+      // ข้อมูล canonical ไม่เปลี่ยน (แหล่งใหม่เพิ่ม coverage) — ยังนับเป็น 'updated' ของ coverage
+    }
+  }
+
+  // ---- 5) เขียน dorm_sources ----
+  db.prepare(
+    `INSERT INTO dorm_sources (
+      dorm_id, source_name, source_external_id, source_url, raw_name,
+      raw_price_min, raw_price_max, raw_phone, source_updated_at, fetched_at, content_hash
+    ) VALUES (
+      @dorm_id, @source_name, @source_external_id, @source_url, @raw_name,
+      @raw_price_min, @raw_price_max, @raw_phone, @source_updated_at, @fetched_at, @content_hash
+    ) ON CONFLICT (source_name, source_external_id) DO UPDATE SET
+      dorm_id = excluded.dorm_id,
+      source_url = excluded.source_url,
+      raw_name = excluded.raw_name,
+      raw_price_min = excluded.raw_price_min,
+      raw_price_max = excluded.raw_price_max,
+      raw_phone = excluded.raw_phone,
+      source_updated_at = excluded.source_updated_at,
+      fetched_at = excluded.fetched_at,
+      content_hash = excluded.content_hash`
+  ).run({
+    dorm_id: dormId,
+    source_name: raw.sourceName,
+    source_external_id: raw.sourceExternalId,
+    source_url: raw.sourceUrl,
+    raw_name: raw.name,
+    raw_price_min: raw.priceMin,
+    raw_price_max: raw.priceMax,
+    raw_phone: raw.phone ?? "",
+    source_updated_at: raw.sourceUpdatedAt,
+    fetched_at: nowIso(now),
+    content_hash: contentHash,
+  });
+
+  // ---- 6) สถานะ ----
+  if (isNewDorm) return { status: "new", dormId, reason: "canonical-dorm-created" };
+  if (existingSource && existingSource.content_hash === contentHash) {
+    return { status: "updated", dormId, reason: "new-source-coverage" };
+  }
+  return { status: "updated", dormId, reason: "content-changed" };
+}
