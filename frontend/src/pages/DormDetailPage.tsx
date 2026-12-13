@@ -90,12 +90,29 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
   const dormType =
     d.dorm_type === "kku_central" ? "หอพักส่วนกลาง มข." : d.dorm_type === "kku_network" ? "หอเครือข่าย มข." : "หอพักเอกชน";
 
+  const mapsQuery =
+    d.lat !== null && d.lng !== null && d.lat !== undefined && d.lng !== undefined
+      ? `${d.lat},${d.lng}`
+      : `${d.name} ${d.zone}`.trim();
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+
   return (
     <div className="page" data-testid="dorm-detail">
       <a className="btn ghost small" href="#/">
         ← กลับไปค้นหา
       </a>
       <h1>{d.name}</h1>
+      {d.image_url && (
+        <img
+          className="detail-img"
+          src={d.image_url}
+          alt={`รูป ${d.name}`}
+          loading="lazy"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+      )}
       <StatusBadge status={d.availability_status} source={d.availability_source} freshness={d.freshness_tier} />
       <p className="card-line price">{formatPrice(d.monthly_equiv_min ?? d.price_min ?? null, d.price_max)}</p>
       <p className="card-line">
@@ -128,6 +145,16 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
             💬 LINE
           </a>
         )}
+        <a
+          className="btn secondary"
+          href={mapsUrl}
+          target="_blank"
+          rel="noreferrer"
+          data-testid="gmaps-link"
+          title="เปิดตำแหน่งหอใน Google Maps"
+        >
+          🗺 เปิดใน Google Maps
+        </a>
       </div>
 
       <section>

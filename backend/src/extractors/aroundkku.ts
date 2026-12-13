@@ -63,7 +63,15 @@ export function parseAroundKkuDetail(html: string): Partial<RawDormRecord> {
   // โซน: อ่านจากป้าย "โซน:" เท่านั้น — สแกนคำลอยง่ายชน "ต.ในเมือง" ในที่อยู่ (บั๊กที่เจอตอนเทสต์)
   const zoneMatch = $("body").text().match(/โซน[:\s]*(หลังมอ|กังสดาล|โคลัมโบ|โนนม่วง|ศรีมารัตน์|ในเมือง)/);
   const zone = zoneMatch ? zoneMatch[1] : "";
-  const image = $("img").attr("src") ?? "";
+  // รูปหอ: img แรกของหน้าคือ logo เว็บ (บั๊กจริง 14 ธ.ค.) — เลือก img จาก /uploads/ ที่ไม่ใช่ logo
+  // และตัด suffix thumbnail (-150x110.jpg) ให้เป็นไฟล์เต็ม
+  let image = "";
+  $("img[src]").each((_, el) => {
+    if (image) return;
+    const src = ($(el).attr("src") ?? "").trim();
+    if (!/\/uploads\//.test(src) || /logo/i.test(src)) return;
+    image = src.replace(/-\d+x\d+(\.\w{3,4})$/, "$1");
+  });
   return { phone, priceMin, priceMax, waterRate, electricRate, deposit, zone, imageUrl: image };
 }
 

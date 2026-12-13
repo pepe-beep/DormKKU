@@ -12,6 +12,7 @@ export interface Dorm {
   id: string;
   name: string;
   zone: string;
+  address: string;
   gender_policy: string;
   dorm_type: string;
   price_min: number | null;
