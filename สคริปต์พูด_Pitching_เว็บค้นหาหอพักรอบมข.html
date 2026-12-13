@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>สคริปต์ Pitching — เว็บค้นหาหอพักรอบ ม.ขอนแก่น (DormKKU)</title>
+  <style>
+    :root {
+      --bg: #f6f8f6;
+      --card: #ffffff;
+      --text: #1b241e;
+      --muted: #5a685e;
+      --green: #1b4d2b;
+      --green-soft: #e8f3eb;
+      --blue: #1d4ed8;
+      --blue-soft: #dbeafe;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --red: #b91c1c;
+      --border: #d9e2dc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Sarabun", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .timer-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--green);
+      color: #fff;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+    .timer-bar.warn { background: var(--amber); }
+    .timer-bar.danger { background: var(--red); }
+    .timer-display {
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .timer-controls button {
+      border: 1px solid rgba(255,255,255,0.4);
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+    .timer-controls button:hover { background: rgba(255,255,255,0.28); }
+    .container {
+      max-width: 860px;
+      margin: 20px auto 48px;
+      padding: 0 16px;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    header h1 {
+      margin: 0 0 6px;
+      font-size: 1.4rem;
+      color: var(--green);
+    }
+    header p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 14px;
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .card-title { font-weight: 700; font-size: 1.08rem; color: var(--green); }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+    .badge-a { background: var(--green-soft); color: var(--green); }
+    .badge-b { background: var(--blue-soft); color: var(--blue); }
+    .speech p { margin: 6px 0; font-size: 1.03rem; }
+    .cut {
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: var(--amber-soft);
+      color: #78350f;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    .qa-item {
+      border-top: 1px solid var(--border);
+      padding: 12px 0;
+    }
+    .qa-item:first-of-type { border-top: none; padding-top: 4px; }
+    .qa-q { font-weight: 700; color: var(--green); margin-bottom: 4px; }
+    .qa-a { margin: 0; }
+    .checklist {
+      background: var(--green-soft);
+      border: 1px solid #b7d7c0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="timer-bar" id="timerBar">
+    <div>
+      <strong>DormKKU Pitching</strong> · เป้าพูดจริง ~4:00 (ตัดที่ 5:00)
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="timer-display" id="timerText">00:00 / 05:00</span>
+      <div class="timer-controls">
+        <button onclick="startTimer()">เริ่ม</button>
+        <button onclick="pauseTimer()">พัก</button>
+        <button onclick="resetTimer()">รีเซ็ต</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <header>
+      <h1>สคริปต์ Pitching — เว็บค้นหาหอพักรอบ ม.ขอนแก่น (DormKKU)</h1>
+      <p>แบ่งผู้พูด: <strong>A = ปกรณ์เกียรติ</strong> (ช่วง 1, 2, 5) · <strong>B = วัชรวิศว์</strong> (ช่วง 3, 4) · ทุกช่วงมีจุดตัดถ้าเวลาไม่พอ</p>
+    </header>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">ช่วง 1 · ปัญหา (0:00–0:35 · สไลด์ 1–2)</span>
+        <span class="badge badge-a">ผู้พูด A (ปกรณ์เกียรติ)</span>
+      </div>
+      <div class="speech">
+        <p>สวัสดีครับ กลุ่ม “เว็บค้นหาหอพักรอบ ม.ขอนแก่น” หรือ DormKKU — ผมปกรณ์เกียรติ กับวัชรวิศว์ สาขา CS</p>
+        <p>ทุกต้นเทอม นิสิต ป.ตรีใหม่กว่า 8,800 คน ต้องไล่เลื่อนกลุ่ม Facebook เปิดเทียบหลายเว็บที่ข้อมูลค้างเก่า แล้วโทรถามทีละหอ</p>
+        <p>ปัญหาไม่ใช่ข้อมูลน้อยครับ แต่กระจัดกระจาย ค้นตามชื่อคณะไม่ได้ และไม่รู้ว่าประกาศไหนยังอัปเดต</p>
+      </div>
+      <div class="cut"><strong>จุดตัด:</strong> ตัดประโยคเล่าเรื่องบรรทัด 2 เหลือประโยคเปิด + ประโยคสรุปปัญหา</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">ช่วง 2 · หลักฐาน (0:35–1:20 · สไลด์ 3)</span>
+        <span class="badge badge-a">ผู้พูด A (ปกรณ์เกียรติ)</span>
+      </div>
+      <div class="speech">
+        <p>จากสถิติ มข. ปี 2568 มี ป.ตรีใหม่ 8,864 คน จากทั้งหมด 33,631 คน แต่หอใน มข. รับได้แค่ 3,650 คน หรือราว 11 เปอร์เซ็นต์ ที่เหลือต้องหาหอนอก</p>
+        <p>ข้อมูลกระจายอยู่บน AroundKKU 139 หอ, HongPak 92 หอ และกลุ่ม FB สมาชิกกว่า 131,600 คน</p>
+        <p>เราลองใช้คู่แข่งบนมือถือจริง พบว่าข้อมูลจำนวนมากค้างเก่า และไม่มีเว็บไหนค้นด้วยคำเรียกใน มข. ได้ครบ</p>
+      </div>
+      <div class="cut"><strong>จุดตัด:</strong> ตัดตัวเลข 139 / 92 หอออก (มีตัวเลขใหญ่บนสไลด์แล้ว)</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">ช่วง 3 · ทางออก (1:20–2:30 · สไลด์ 4)</span>
+        <span class="badge badge-b">ผู้พูด B (วัชรวิศว์)</span>
+      </div>
+      <div class="speech">
+        <p>ทางออกของเราคือ DormKKU รวมหอพักรอบ มข. ไว้หน้าเดียว พร้อมสามความฉลาดครับ</p>
+        <p><strong>หนึ่ง ค้นหาฉลาด</strong> — กรองงบและเพศ ค้นทนสะกดผิดและคาราโอเกะ พิมพ์ srinagarind ก็เจอศรีนครินทร์</p>
+        <p><strong>สอง ใกล้ฉันก่อน</strong> — เรียงระยะทางจาก GPS หรือปักหมุดคณะเองบนคอมได้</p>
+        <p><strong>สาม โปร่งใสเรื่องความสด</strong> — โชว์วันที่อัปเดตและแหล่งที่มาทุกหอ แจ้งเตือนหอใหม่ และถ้าไม่มีข้อมูลยืนยันจะขึ้นว่า “ยังไม่ยืนยันสถานะ” พร้อมปุ่มโทรเช็ก 1 แตะ</p>
+        <p>บนจอคือ wireframe มือถือ การ์ดเดียวเห็นราคา ระยะทาง วันที่อัปเดต และปุ่มโทรครับ</p>
+      </div>
+      <div class="cut"><strong>จุดตัด:</strong> ตัดประโยค wireframe บรรทัดท้าย (ชี้ภาพบนจอแทน)</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">ช่วง 4 · ความเป็นไปได้ (2:30–3:20 · สไลด์ 5)</span>
+        <span class="badge badge-b">ผู้พูด B (วัชรวิศว์)</span>
+      </div>
+      <div class="speech">
+        <p>ด้านความเป็นไปได้ เรามีแหล่งข้อมูลจริง 5 แหล่ง หลักคือ API เปิดของ AroundKKU, หน้าเว็บ HongPak, เทียบราคาจาก RentHub กับ NaYoo และหอเครือข่าย มข. ตรวจ robots.txt แล้วทุกเว็บ และดึงรายสัปดาห์แบบจำกัดความถี่</p>
+        <p>ฝั่งอุปกรณ์ ใช้ GPS พร้อมปักหมุดสำรองบนคอม บันทึกหอโปรดออฟไลน์ และติดตั้งเป็น PWA ได้</p>
+        <p>ถ้าเว็บต้นทางเปลี่ยนโครง เราใช้ข้อมูลรอบล่าสุดพร้อมระบุวันที่เสมอครับ</p>
+      </div>
+      <div class="cut"><strong>จุดตัด:</strong> ตัดชื่อ RentHub / NaYoo ออก (อยู่บนสไลด์แล้ว)</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">ช่วง 5 · แผนงาน + ปิด (3:20–4:00 · สไลด์ 6)</span>
+        <span class="badge badge-a">ผู้พูด A (ปกรณ์เกียรติ)</span>
+      </div>
+      <div class="speech">
+        <p>แผนงาน สัปดาห์ 4–7 ทำโครงข้อมูลและหน้าค้น React + TypeScript สัปดาห์ 8 ส่ง M1 ระบบ GPS สัปดาห์ 13 ส่ง M2 ค้นฉลาดพร้อม PWA และสัปดาห์ 15 ส่งมอบแอป Android ทดสอบผู้ใช้ 3 คน</p>
+        <p>ปกรณ์ดูข้อมูลและ API — วัชรวิศว์ดู UI และการเข้าถึง</p>
+        <p>ปิดท้าย เราไม่ได้รับประกันว่าห้องว่าง 100% แต่ DormKKU ช่วยคัดจากหอนับร้อยให้เหลือ 3–5 หอที่ใช่ในไม่กี่วินาที ขอบคุณครับ</p>
+      </div>
+      <div class="cut"><strong>จุดตัด:</strong> ตัดประโยคแบ่งหน้าที่ (มีอยู่บนสไลด์แล้ว)</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">คำถามที่น่าจะถูกถาม (ตอบสั้น 1–2 ประโยค)</span>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: ทำไมไม่ใช้ AI / LLM?</div>
+        <p class="qa-a">ตอบ: หลักสูตรให้เลือกขั้นต่ำที่แก้ปัญหาได้ — ปัญหาของเราคือการกรองงบ ระยะทาง และค้นชื่อแลนด์มาร์ก มข. ซึ่งข้อมูลโครงสร้าง + Fuzzy/Karaoke + GPS แก้ได้ตรงกว่า ไม่มีค่าใช้จ่าย และไม่มีความเสี่ยงคำตอบผิด</p>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: ดึงข้อมูลเว็บอื่น ผิดกฎไหม?</div>
+        <p class="qa-a">ตอบ: ตรวจ robots.txt ทุกเว็บก่อน ใช้ API สาธารณะเป็นหลัก จำกัดความถี่รายสัปดาห์ และอ้างอิงแหล่ง+วันที่ทุกหอ ตามข้อตกลงในชั้นเรียน</p>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: ทำไมไม่รับประกันว่าห้องว่างจริง 100%?</div>
+        <p class="qa-a">ตอบ: เพราะหอเอกชนไม่ได้เชื่อมระบบห้องว่างแบบโรงแรม เราจึงซื่อสัตย์กับผู้ใช้ด้วยการแสดงวันที่อัปเดตล่าสุดจากแหล่งที่มา เปิดช่องแจ้งสถานะจากผู้ใช้/เจ้าของ และถ้าไม่มีข้อมูลจะขึ้น “ยังไม่ยืนยันสถานะ” พร้อมปุ่มโทรเช็ก 1 แตะ</p>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: ทำไมคนจะใช้เราแทน Facebook?</div>
+        <p class="qa-a">ตอบ: กลุ่ม FB (~131,600 สมาชิก) ข้อมูลสดแต่ไม่มีตัวกรองและค้นย้อนยาก เรารวมหลายแหล่ง กรองงบ/ระยะทาง มข. และแจ้งเตือน — ลดเวลาคัดหอจากหลายสิบนาทีเหลือไม่กี่วินาที</p>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: RentHub ก็มีตัวกรองอยู่แล้ว ทำไมต้องทำ DormKKU?</div>
+        <p class="qa-a">ตอบ: เราทดลอง RentHub จริงแล้ว พบว่าไม่มีหอใน มข. และพิมพ์คำถิ่น/สะกดเพี้ยนอย่าง “หลังมอ”, “มข”, “กังสดาร”, “gungsadan” แล้วไม่เจอ DormKKU รองรับคำค้น มข. ทนสะกดผิด+คาราโอเกะ แปลงเทียบราคาหอ มข. รายภาคเป็นรายเดือน และใช้งานออฟไลน์/PWA ได้</p>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">ถาม: สองคน ทำทันไหม?</div>
+        <p class="qa-a">ตอบ: ขอบเขตชัดคือค้นหา กรอง และคัดหอ ไม่ทำระบบจอง มีแผนรายสัปดาห์ตรงจุดส่ง M1/M2/Final และมีต้นแบบสกัดข้อมูลจริงแล้ว (dormkku)</p>
+      </div>
+    </section>
+
+    <div class="checklist">
+      <strong>เช็กลิสต์ซ้อม:</strong> จับเวลา 3 รอบ (เป้า 4:00 เผื่อพูดช้าไม่เกิน 4:45) · ซ้อมบนจอฉายจริง · ซักซ้อมจุดตัดของแต่ละช่วงให้จำ · แบ่งตำแหน่งยืนตามผู้พูด A/B
+    </div>
+  </main>
+
+  <script>
+    let sec = 0, id = null;
+    const bar = document.getElementById("timerBar");
+    const txt = document.getElementById("timerText");
+    function render() {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      txt.textContent = `${m}:${s} / 05:00`;
+      bar.classList.toggle("warn", sec >= 240 && sec < 285);
+      bar.classList.toggle("danger", sec >= 285);
+    }
+    function startTimer() {
+      if (id) return;
+      id = setInterval(() => { sec++; render(); }, 1000);
+    }
+    function pauseTimer() { clearInterval(id); id = null; }
+    function resetTimer() { pauseTimer(); sec = 0; render(); }
+  </script>
+</body>
+</html>
