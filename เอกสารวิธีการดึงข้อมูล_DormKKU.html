@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DormKKU — เบื้องหลังการดึงข้อมูล (Data Extraction)</title>
+<style>
+  :root{
+    --ink:#0f172a; --muted:#475569; --bg:#f8fafc; --card:#fff; --line:#dbe2ea;
+    --primary:#0f766e; --primary-dark:#0b5d57;
+    --ok:#166534; --ok-bg:#dcfce7; --warn:#92400e; --warn-bg:#fef3c7; --bad:#991b1b; --bad-bg:#fee2e2;
+    --code:#0b1220; --code-ink:#e2e8f0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Noto Sans Thai","Sarabun",system-ui,-apple-system,"Segoe UI",sans-serif;
+       color:var(--ink);background:var(--bg);line-height:1.65}
+  header{background:linear-gradient(135deg,var(--primary-dark),var(--primary));color:#fff;
+         padding:36px 20px 30px;text-align:center}
+  header h1{margin:0;font-size:1.7rem}
+  header p{margin:8px auto 0;max-width:760px;opacity:.92}
+  header .tag{display:inline-block;background:rgba(255,255,255,.16);border-radius:999px;
+              padding:4px 14px;font-size:.85rem;margin-top:14px;font-weight:700}
+  main{max-width:900px;margin:0 auto;padding:26px 16px 60px}
+  h2{font-size:1.25rem;border-left:5px solid var(--primary);padding-left:12px;margin:2.2rem 0 .9rem}
+  h3{font-size:1.05rem;margin:1.4rem 0 .5rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:12px 0}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);
+        border-radius:12px;overflow:hidden;font-size:.95rem}
+  th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:#eef4f8;font-weight:700;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  code{font-family:Consolas,"Courier New",monospace;background:#e8edf3;border-radius:6px;
+       padding:1px 7px;font-size:.88em;color:#0b3a5b;word-break:break-all}
+  pre{background:var(--code);color:var(--code-ink);border-radius:12px;padding:14px 16px;
+      overflow-x:auto;font-size:.86rem;line-height:1.55;margin:10px 0}
+  pre code{background:none;color:inherit;padding:0}
+  .badge{display:inline-block;padding:2px 12px;border-radius:999px;font-size:.85rem;font-weight:700;margin:2px 3px 2px 0}
+  .b-green{background:var(--ok-bg);color:var(--ok)}
+  .b-amber{background:var(--warn-bg);color:var(--warn)}
+  .b-red{background:var(--bad-bg);color:var(--bad)}
+  .b-gray{background:#e8edf3;color:var(--muted)}
+  .flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:14px 0}
+  .flow .step{flex:1 1 150px;background:var(--card);border:2px solid var(--primary);border-radius:12px;
+              padding:10px 12px;text-align:center;font-weight:700;font-size:.92rem;position:relative}
+  .flow .step small{display:block;font-weight:500;color:var(--muted);margin-top:4px;font-size:.8rem}
+  .flow .arrow{align-self:center;color:var(--primary);font-weight:900;font-size:1.3rem}
+  .warnbox{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:12px 16px;margin:10px 0}
+  .okbox{background:var(--ok-bg);color:var(--ok);border-radius:12px;padding:12px 16px;margin:10px 0}
+  .badbox{background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:12px 16px;margin:10px 0}
+  .src{border-left:4px solid var(--primary);background:var(--card);border:1px solid var(--line);
+       border-radius:0 12px 12px 0;padding:12px 16px;margin:12px 0}
+  .src h3{margin:0 0 6px;color:var(--primary-dark)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:640px){.grid2{grid-template-columns:1fr}}
+  ul{margin:6px 0;padding-left:22px}
+  li{margin:4px 0}
+  .num{font-size:2rem;font-weight:900;color:var(--primary)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:12px 0}
+  .stats .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+  footer{border-top:1px solid var(--line);margin-top:40px;padding:20px;text-align:center;color:var(--muted);font-size:.9rem}
+  footer a{color:var(--primary)}
+  @media print{header{background:var(--primary-dark)} .card,table{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 DormKKU — เบื้องหลังการดึงข้อมูล</h1>
+  <p>เอกสารอธิบายเครื่องมือ เทคนิค และจรรยาบรรณ ที่ใช้รวบรวมข้อมูลหอพักเอกชนรอบ ม.ขอนแก่น
+     จากเว็บสาธารณะ 6 แหล่ง — เขียนโดยโปรแกรม TypeScript ที่ทีมเขียนเองทั้งหมด ไม่ใช้ AI ปลอมข้อมูล</p>
+  <span class="tag">โครงงาน SC310006 · กลุ่ม “เว็บตามหาหอว่าง” · อัปเดต 14 ธ.ค. 2569</span>
+</header>
+<main>
+
+<!-- ============ สรุปตัวเลขจริง ============ -->
+<div class="stats">
+  <div class="stat"><div class="num">6</div>แหล่งข้อมูล Tier-1</div>
+  <div class="stat"><div class="num">31</div>หอในฐานข้อมูล (หลังตัดซ้ำ)</div>
+  <div class="stat"><div class="num">10</div>หอมีเบอร์โทรตรวจแล้ว</div>
+  <div class="stat"><div class="num">0</div>เบอร์ปลอม/เบอร์โฆษณาหลุด</div>
+</div>
+
+<!-- ============ 1. เครื่องมือ ============ -->
+<h2>1) เครื่องมือที่ใช้ (Tech Stack)</h2>
+<div class="card">
+<table>
+  <tr><th>เครื่องมือ</th><th>ใช้ทำอะไร</th><th>เหตุผลที่เลือก</th></tr>
+  <tr><td><b>Node.js v24</b> + TypeScript (strict)</td><td>ภาษาหลักทั้ง crawler + API + เว็บ</td><td>ตามแนวทาง lab ของรายวิชา, ตรวจชนิดข้อมูลตอน compile</td></tr>
+  <tr><td><b>cheerio 1.x</b></td><td>แปลง HTML เป็น DOM แล้ว query ด้วย selector (เหมือน jQuery)</td><td>เร็ว ไม่ต้องเปิด browser จริง — ดึงแบบ “สุภาพ” ได้</td></tr>
+  <tr><td><b>fetch (built-in)</b> ครอบด้วย <code>PoliteHttp</code> ที่เขียนเอง</td><td>ยิง request พร้อมหน่วงเวลา/เช็ค robots/ทำ retry</td><td>ควบคมละเอียดทุก request ตามจรรยาบรรณ (ดู §3)</td></tr>
+  <tr><td><b>node:sqlite</b> (<code>DatabaseSync</code>)</td><td>ฐานข้อมูล SQLite เก็บเป็นไฟล์เดียว <code>dormkku.db</code></td><td>ไม่ต้องติดตั้งเซิร์ฟเวอร์ฐานข้อมูล — ย้ายเครื่อง = copy ไฟล์</td></tr>
+  <tr><td><b>Express 5</b> + <b>Zod</b></td><td>REST API + ตรวจความถูกต้องของ input (กัน SQLi/XSS)</td><td>รูปแบบเดียวกับ lab; Zod กรอง input ก่อนแตะ DB ทุกครั้ง</td></tr>
+  <tr><td><b>node:test + vitest</b></td><td>ชุดทดสอบ 60+ เคส (offline fixtures + integration + benchmark)</td><td>ไม่พึ่งเครื่องมือภายนอก; mutation-test ยืนยันว่าเทสจับบั๊กได้จริง</td></tr>
+  <tr><td><b>crypto (SHA-1, scrypt)</b></td><td>content hash ตรวจ “ข้อมูลเปลี่ยนไหม” + รหัสผ่าน</td><td>built-in, ไม่มี dependency เพิ่ม</td></tr>
+</table>
+<p style="margin:10px 0 0">❗ <b>สิ่งที่ไม่ได้ใช้:</b> Puppeteer/Selenium (เปิด browser จริง), การยิง API ที่ซ่อนอยู่ข้ามขอบเขตที่เว็บเปิดให้,
+   การปลอมตัวหลบ WAF, หรือ AI สรุปข้อมูลแทนของจริง — ข้อมูลทุกตัวมาจากหน้าเว็บสาธารณะที่อ่านได้ด้วยมือ</p>
+</div>
+
+<!-- ============ 2. สถาปัตยกรรม ============ -->
+<h2>2) สถาปัตยกรรม: ข้อมูลไหลจากไหนไปไหน</h2>
+<div class="flow">
+  <div class="step">🌐 เว็บ 6 แหล่ง<small>หน้าสาธารณะ + API เปิด</small></div>
+  <div class="arrow">→</div>
+  <div class="step">🔌 Adapter ต่อแหล่ง<small>src/extractors/*.ts — selector ต่างกันทีละเว็บ</small></div>
+  <div class="arrow">→</div>
+  <div class="step">✅ Validators<small>เบอร์ไทย · วันที่ พ.ศ. · content hash</small></div>
+  <div class="arrow">→</div>
+  <div class="step">🧩 Dedupe<small>ตัดซ้ำข้ามเว็บ (ดู §5)</small></div>
+  <div class="arrow">→</div>
+  <div class="step">💾 SQLite dormkku.db<small>9+2 ตาราง · ไฟล์เดียว</small></div>
+  <div class="arrow">→</div>
+  <div class="step">🔎 REST API<small>Express + smart search</small></div>
+  <div class="arrow">→</div>
+  <div class="step">📱 เว็บ PWA<small>React + TypeScript</small></div>
+</div>
+<div class="card">
+  หลัง crawl จบ <b>Alert Matcher</b> จะเทียบหอที่เพิ่งเปลี่ยน กับ “การแจ้งเตือน” ที่ผู้ใช้ตั้งไว้
+  (หอใหม่ / ราคาลด — ตรวจจากตาราง <code>price_history</code> / มีห้องว่าง) แล้วบันทึกลง <code>alert_matches</code>
+</div>
+
+<!-- ============ 3. จรรยาบรรณ PoliteHttp ============ -->
+<h2>3) วิธีดึงแบบ “สุภาพ” — หัวใจของ PoliteHttp</h2>
+<div class="card">
+<p>ทุก request ผ่านคลาส <code>PoliteHttp</code> ที่เขียนเอง มีกลไก 6 ชั้น:</p>
+<ol>
+  <li><b>robots.txt 100%</b> — ดึง <code>/robots.txt</code> ของทุกโดเมน (cache 1 วัน) แล้วเช็คด้วย longest-prefix match
+      <b>ก่อนยิงทุก URL</b>; ถ้าห้าม → โยน <code>ROBOTS_DISALLOW</code> ทันที ไม่ดึงเด็ดขาด</li>
+  <li><b>Gaussian delay 2.5–3.5 วินาที</b> — หน่วงสุ่มหยั่งเรื่อง ๆ ก่อนทุก request (เฉลี่ย ~3s, คลาดเคลื่อน ±0.3s)
+      ให้จังหวะการกดดูคล้ายมนุษย์ ไม่รัวกระหน่ำ</li>
+  <li><b>User-Agent ระบุตัวตน</b> — <code>DormKKU-Academic-Crawler/1.0 (+SC310006 KKU)</code> ไม่ปลอมเป็น browser</li>
+  <li><b>Retry + backoff</b> เฉพาะ 429/503 (หน่วง 1s → 2s → 4s สูงสุด 3 ครั้ง) · timeout 30 วินาที</li>
+  <li><b>TTL cache 7 วัน</b> ต่อ (แหล่ง, รายการ) — ของที่เพิ่งดึงและไม่เปลี่ยน → ข้าม ไม่ยิงซ้ำ</li>
+  <li><b>Checkpoint ทีละรายการ</b> — บันทึกผลลง DB ระหว่างทาง + บันทึกสถิติทุกรอบใน <code>crawl_runs</code>
+      (สถานะ/จำนวนพบ/ใหม่/อัปเดต/ล้มเหลว)</li>
+</ol>
+<div class="okbox">✅ ตัวอย่างผลจริง: crawl ทั้ง 6 แหล่ง (limit 5–10 ต่อแหล่ง) ใช้เวลา ~2 นาที — เพราะแต่ละ request เว้นระยะสุภาพ
+และข้ามรายการที่ยังสดจาก TTL</div>
+<div class="badbox">🚫 สิ่งที่ <b>ปฏิเสธจะทำ</b> แม้จะได้ข้อมูลมากกว่า: ยิง GraphQL ของ RentHub เพื่อเปิดเบอร์ที่เว็บบังไว้ ·
+เข้า path ที่ robots ห้าม (เช่น <code>/Apt-view/</code> ของ RentKrub, <code>/api/</code> ของ NaYoo) · ปลอม User-Agent · ยิงรัว</div>
+</div>
+
+<!-- ============ 4. เทคนิครายแหล่ง ============ -->
+<h2>4) เทคนิคเจาะจงของแต่ละแหล่ง (จับ HTML จริงมาวิเคราะห์ก่อนเสมอ)</h2>
+
+<div class="src">
+  <h3>① AroundKKU — aroundkku.com <span class="badge b-green">API สาธารณะ</span></h3>
+  <p>แหล่งหลัก (139 ประกาศ) — ดึงผ่าน <b>WordPress REST API เปิดให้สาธารณะ</b> คำสั่งเดียวได้ JSON ครบ:</p>
+  <pre><code>GET http://www.aroundkku.com/wp-json/wp/v2/properties?per_page=100&amp;page=1..2</code></pre>
+  หน้ารายละเอียด parse จาก <code>#detail .alert.alert-info ul.list-three-col li</code> — label อยู่ใน <code>&lt;strong&gt;</code>
+  (ต้องตัด <code>:</code> ท้าย label และ <code>:</code> หน้าค่า)
+  <div class="warnbox">⚠️ กับดักจริง: <code>&lt;footer&gt;</code> ของเว็บฝังเบอร์โฆษณา <code>0646954719</code>
+  — parser <b>ลบ footer ทิ้งก่อนค้นหาเบอร์</b> ทุกครั้ง (ปัจจุบันลบไปแล้ว โค้ด: <code>$("footer").remove()</code>)</div>
+</div>
+
+<div class="src">
+  <h3>② HongPak — hongpak.in.th <span class="badge b-green">SSR HTML เต็ม</span></h3>
+  <ul>
+    <li>Pagination เป็น <code>/p-2/</code> <code>/p-3/</code> — <b>ไม่ใช่</b> <code>?page=2</code> (ลองแล้วไม่ทำงาน)</li>
+    <li>เบอร์จากลิงก์ <code>tel:</code>, LINE จาก <code>a[href*="line.me/ti/p/"]</code>,
+        วันอัปเดต <code>div.post_time</code> เป็น <b>พ.ศ. 2 หลัก</b> (“24 มิ.ย. 69” → 2026-06-24)</li>
+    <li>ค่าน้ำ/ค่าไฟ/มัดจำ จาก <code>div.cost-fee .prop</code></li>
+  </ul>
+  <div class="warnbox">⚠️ กับดักจริง: คำว่า “ห้องว่าง” บนหน้า detail มาจากแถบ “หอใกล้เคียง” ของหออื่น —
+  ไม่ใช่สถานะของหอตัวเอง → HongPak ตั้งสถานะ <b>unverified เสมอ</b></div>
+</div>
+
+<div class="src">
+  <h3>③ RentHub — renthub.in.th <span class="badge b-amber">SSR เท่านั้น (ห้าม GraphQL)</span></h3>
+  <p>เว็บ render ชื่อด้วย JavaScript → SSR ไม่มีชื่อหอให้อ่าน — เราจึง <b>ไม่ยิง GraphQL ที่ซ่อนอยู่</b>
+  (ข้อมูลเบอร์ถูกเว็บบังไว้เป็น <code>xxx</code> จงใจ) และเก็บเป็น “marker ครอบคลุมตลาด” 1 รายการ</p>
+  <p>จุดที่มีค่าที่สุด: <b>ตาราง “ประเภทห้อง (ว่าง/เต็ม)” ในหน้า detail</b> — แหล่งเดียวที่มีสถานะห้องว่างจริง
+  → สถานะ vacant/full ในระบบมาจากแหล่งนี้เท่านั้น (<code>availability_source = renthub-room-table</code>)</p>
+</div>
+
+<div class="src">
+  <h3>④ dorm.kku.ac.th — หอพัก มข. (ทางการ) <span class="badge b-green">SSR HTML เต็ม</span></h3>
+  <ul>
+    <li>ดึง <code>/dorm-center/</code> → ลิงก์ <code>/dorm-N/</code> และ <code>/network-dorm/</code> (หอเครือข่าย มข. คัดคุณภาพ)</li>
+    <li>ชื่อจริงจาก <code>&lt;h1&gt;</code> (เช่น “หอพักนักศึกษาหญิงที่ 1”), เพศจากชื่อ, จำนวนห้อง</li>
+    <li>ค่าธรรมเนียมเป็น <b>รายภาค</b>: regex “คนละ 3,300 บาท / ภาคการศึกษา” → <b>÷5 เดือน = 660 บาท/เดือน</b>
+        เก็บเป็น <code>monthly_equiv_min</code> เพื่อเทียบกับหอนอกได้ยุติธรรม</li>
+    <li>กรองเมนูเว็บ (“หน้าแรก/โครงสร้างหน่วยงาน…”) ออกจากรายการ amenities</li>
+  </ul>
+  <div class="warnbox">⚠️ กับดักจริง: เบอร์ศูนย์กลาง 043202841 ไม่ใช่เบอร์เฉพาะหอ —
+  ถ้าเอาไปใส่ทุกหอ dedupe จะ “กลืน” ทุกหอเป็นหอเดียว (เคยเกิดจริงตอน smoke crawl) → ไม่เก็บเบอร์หอใน</div>
+</div>
+
+<div class="src">
+  <h3>⑤ RentKrub — rentkrub.com <span class="badge b-green">การ์ด SSR 30 ใบ/หน้า</span></h3>
+  <p>robots.txt ห้ามเข้าหน้า detail (<code>/Apt-view/</code>) — เราจึง<b>ไม่เข้า detail เลย</b>
+  แต่หน้า list มีการ์ด SSR ครบในตัว:</p>
+  <pre><code>#rkResults &gt; a.rk-listing
+  ├─ button[data-compare-id="3827"]   ← id ประกาศ (ใช้เป็น external_id)
+  ├─ h3.rk-listing__title              ← ชื่อหอ
+  ├─ .rk-listing__loc span             ← ที่อยู่
+  ├─ .rk-listing__tile--price b        ← ราคาเริ่มต้น "4,200"
+  └─ img[data-src]                     ← รูป (lazy-load)</code></pre>
+  <p>pagination <code>?page=2..3</code> · ไม่มีเบอร์/พิกัดในการ์ด → เก็บค่าว่างตามความจริง</p>
+</div>
+
+<div class="src">
+  <h3>⑥ NaYoo — nayoo.co <span class="badge b-green">ld+json + meta tags</span></h3>
+  <ul>
+    <li>หน้า list: <b>ld+json ItemList</b> ให้ url+ชื่อ canonical 30 รายการ (ข้อสังเกต: ld+json เป็น
+        <b>array ระดับบน</b> ไม่ใช่ object เดี่ยว — parser ต้องวนทุก node)</li>
+    <li>หน้า detail: <code>&lt;h1&gt;</code> ชื่อ · <code>og:title</code> → โซน (“... มข - <b>กังสดาล - สามเหลี่ยม</b> ขอนแก่น | NaYoo”) ·
+        <code>meta description</code> → ที่อยู่ + “ราคาเริ่มต้น 3,600 บาท”</li>
+  </ul>
+  <div class="badbox">⚠️ กับดักจริง: <code>tel:</code> ลิงก์เดียวในหน้าคือ<b>เบอร์ platform NaYoo</b>
+  (footer “ติดต่อเรา: info.nayoo@gmail.com”) — <b>ไม่ใช่เบอร์เจ้าของหอ</b> → parser ไม่มีช่องเบอร์ให้จับเลย
+  เพื่อกันความผิดพลาดเชิงระบบ</div>
+</div>
+
+<!-- ============ 5. เบอร์โทร + Dedupe ============ -->
+<h2>5) ตรวจเบอร์โทร & ตัดซ้ำข้ามเว็บ (Dedupe)</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>รับเฉพาะเบอร์ไทยจริง</h3>
+    <pre><code>normalizeThaiPhone():
+  ลบช่องว่าง/-/() · +66 → 0
+  ผ่านเฉพาะ ^0[689]\d{8}$   (มือถือ 10 หลัก)
+       หรือ   ^043\d{6}$   (ขอนแก่นบ้าน 9 หลัก)
+  บล็อกเบอร์โฆษณา เช่น 0646954719</code></pre>
+    <p>เบอร์ปลอมที่เคยหลุดจากบั๊กจริงถูกพิสูจน์และปฏิเสธในชุดทดสอบ:
+    <code>00101-4001</code> (มาจาก attribute data-key) · <code>0157962390</code> (มาจากชื่อไฟล์รูป Facebook)</p>
+  </div>
+  <div class="card">
+    <h3>ลำดับการจับคู่หอเดียวกัน (canonical)</h3>
+    <ol>
+      <li><b>เบอร์โทร</b>ที่ normalize แล้วตรงกัน</li>
+      <li>ไม่มีเบอร์ → <b>พิกัดห่าง &lt; 50 ม. + ชื่อ normalize แล้วคล้าย ≥ 0.8</b></li>
+      <li>ยังไม่เจอ → <b>source row เดิม</b> (แหล่งเดิมเคยชี้หอใด = หอนั้น) — กันชื่อแก้ใหม่แล้วสร้างซ้ำ</li>
+      <li>สุดท้ายจึงสร้างหอใหม่ (ตรวจ id ไม่ชน PK ก่อน INSERT เสมอ)</li>
+    </ol>
+    <p>ราคา: แหล่งเดิมอัปเดตตัวเอง → ใช้ค่าใหม่; แหล่งใหม่เพิ่มครอบคลุม → รวมช่วง (min–max) ทุกการเปลี่ยนราคา
+    บันทึก <code>price_history</code> เพื่อให้ระบบแจ้งเตือน “ราคาลด” ใช้งานจริง</p>
+  </div>
+</div>
+
+<!-- ============ 6. ความซื่อสัตย์ ============ -->
+<h2>6) ความซื่อสัตย์: สถานะห้องว่างที่ “ไม่โกหก”</h2>
+<div class="card">
+  <p>แหล่งส่วนใหญ่<b>ไม่มีตารางห้องว่างจริง</b> — ระบบจึงไม่เสกสถานะให้ดูดี:</p>
+  <p>
+    <span class="badge b-green">มีห้องว่าง</span> แสดงเฉพาะเมื่อแหล่งมีตารางประเภทห้องจริง (RenHub room-table) ·
+    <span class="badge b-red">เต็ม</span> เช่นเดียวกัน ·
+    <span class="badge b-amber">ยังไม่ยืนยัน</span> ค่าเริ่มต้น — พร้อมข้อความ “แนะนำโทร/LINE ถามก่อนเดินทาง”
+  </p>
+  <p>ควบคู่กับ <b>freshness tier</b>: <code>อัปเดต ≤14 วัน</code> / <code>ภายใน 6 เดือน</code> / <code>เก่ากว่า 6 เดือน</code>
+  คำนวณจากวันที่อัปเดตของแหล่งต้นทาง (รองรับ พ.ศ. 2/4 หลัก, “3 วันที่แล้ว”, “เมื่อวาน”)</p>
+  <p>รายงานสถานะจากชุมชน (ผู้ใช้แจ้งว่าง/เต็ม) แสดง<b>แยกต่างหาก</b> — ไม่มีสิทธิ์ทับสถานะจากแหล่งข้อมูล</p>
+</div>
+
+<!-- ============ 7. การตรวจสอบคุณภาพ ============ -->
+<h2>7) คุณภาพ: ทดสอบ + ตรวจสอบย้อนกลับ</h2>
+<div class="card">
+<ul>
+  <li><b>59+ เทส</b> (node:test + vitest): เบอร์ปลอม/วันที่ พ.ศ./dedupe/REST API ทุก status code (200–429)/SQLi/XSS/RBAC/PDPA — รันบน fixtures <b>offline</b> ไม่ยิงเว็บจริง</li>
+  <li><b>fixtures จำลอง DOM จริง</b> 9+ ไฟล์ พร้อมกับดักของจริงฝังไว้ (เบอร์โฆษณา footer, “ห้องว่าง” ของหอใกล้เคียง, เบอร์ platform)</li>
+  <li><b>Live smoke crawl</b> ทุกแหล่งหลังแก้โค้ด — เกณฑ์: ไม่ crash, เบอร์ไทยจริง &gt; 0, เบอร์ปลอม = 0, crawl_runs ครบ</li>
+  <li><b>Mutation test 5 จุด</b> — แก้โค้ดให้พังโดยตั้งใจ แล้วดูว่าชุดทดสอบจับได้ไหม (จับได้ 5/5 หนึ่งจุดเคยรอด → เพิ่มเทส pin ระยะแลนด์มาร์ก)</li>
+  <li><b>Parser ต่อไฟล์ HTML จริง</b> — เทียบผลกับ HTML ที่ดึงมาจริง ไม่ใช่แค่ fixture ที่เขียนเอง (<code>scripts/verify-real-html.ts</code>)</li>
+</ul>
+</div>
+
+<!-- ============ 8. ขั้นตอนใช้งานจริง ============ -->
+<h2>8) ใช้งานจริง: คำสั่งเดียวจบ</h2>
+<div class="card">
+<pre><code># อัปเดตข้อมูลทุกแหล่ง (สุภาพ ~2-3 นาที, จำกัด 10 ต่อแหล่ง)
+npm run crawl -- --source=all --limit=10
+
+# ดึงเฉพาะแหล่งเดียว / บังคับดึงซ้ำข้าม TTL
+npm run crawl -- --source=aroundkku --limit=20
+npm run crawl -- --source=hongpak --force
+
+# เปิดระบบ (เสิร์ททั้ง API + หน้าเว็บ พอร์ตเดียว)
+node dist/server.js   →  http://localhost:3001</code></pre>
+<p>ทุกรอบ crawl ถูกบันทึกใน <code>crawl_runs</code> — ตรวจย้อนได้ว่าดึงอะไร ได้เท่าไร พังตรงไหน
+(ดูผ่าน <code>GET /api/admin/crawl-status</code>)</p>
+</div>
+
+<footer>
+  เอกสารนี้เป็นส่วนหนึ่งของโครงงาน <b>DormKKU</b> — วิชา SC310006 การพัฒนาโปรแกรมประยุกต์สำหรับอุปกรณ์เคลื่อนที่และเว็บ ม.ขอนแก่น<br>
+  กลุ่ม “เว็บตามหาหอว่าง” · 673380045-2 ปกรณ์เกียรติ ศรีจันทร์ · 673380059-1 วัชรวิศว์ น้อยเมล์ ·
+  โค้ดเต็ม: <a href="https://github.com/pepe-beep/DormKKU">github.com/pepe-beep/DormKKU</a>
+</footer>
+</main>
+</body>
+</html>
