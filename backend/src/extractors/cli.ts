@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { openDatabase } from "../db/database.js";
 import { ALL_SOURCE_NAMES, getAdapter } from "./index.js";
 import { PoliteHttp } from "./http.js";
+import { runAlertMatcher } from "../alerts/matcher.js";
 import type { SourceName } from "./types.js";
 
 function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number; force: boolean } {
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
   const sources: SourceName[] = args.source === "all" ? [...ALL_SOURCE_NAMES] : [args.source];
 
   console.log(`[crawl] sources=${sources.join(",")} limit=${args.limit} force=${args.force}`);
+  const crawlStartedAt = new Date(); // watermark สำหรับ alert matcher
 
   for (const sourceName of sources) {
     const adapter = getAdapter(sourceName);
@@ -96,6 +98,20 @@ async function main(): Promise<void> {
     "SELECT COUNT(*) AS n FROM dorms WHERE phone LIKE '001%' OR phone LIKE '015%' OR phone = '0646954719'"
   ).get() as { n: number };
   console.log(`[crawl] ฐานข้อมูล: หอทั้งหมด ${dormCount.n} · มีเบอร์ ${phoneCount.n} · เบอร์ปลอม ${fakeCheck.n} (ต้องเป็น 0)`);
+
+  // ---- Alert Matcher หลัง crawl: จับคู่หอที่เปลี่ยนในรอบนี้กับ alerts ที่ active ----
+  try {
+    const matcherResult = runAlertMatcher(db, crawlStartedAt.toISOString());
+    console.log(
+      `[crawl] alert matcher: ประเมิน ${matcherResult.alertsEvaluated} alert · ` +
+      `เพิ่ม ${matcherResult.matchesInserted} match` +
+      (Object.keys(matcherResult.byReason).length
+        ? ` (${Object.entries(matcherResult.byReason).map(([k, v]) => `${k}=${v}`).join(", ")})`
+        : "")
+    );
+  } catch (err) {
+    console.error(`[crawl] alert matcher พัง (ไม่ทำให้ crawl ล้มเหลว): ${err instanceof Error ? err.message : err}`);
+  }
   db.close();
 }
 

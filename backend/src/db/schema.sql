@@ -144,3 +144,14 @@ CREATE TABLE IF NOT EXISTS alert_matches (
 );
 
 CREATE INDEX IF NOT EXISTS idx_alert_matches_alert_id ON alert_matches(alert_id);
+
+-- Phase 5: ประวัติราคาเทียบเท่ารายเดือน (ใช้ตรวจ price_drop จริงใน alert matcher)
+-- CREATE IF NOT EXISTS → เปิด DB เดิมแล้วได้ตารางนี้อัตโนมัติผ่าน initSchema
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dorm_id TEXT NOT NULL REFERENCES dorms(id) ON DELETE CASCADE,
+  price INTEGER NOT NULL,
+  recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_history_dorm_id ON price_history(dorm_id);

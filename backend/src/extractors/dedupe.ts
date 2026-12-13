@@ -14,6 +14,7 @@ import {
   stringSimilarity,
 } from "./validators.js";
 import type { RawDormRecord } from "./types.js";
+import { recordPriceHistory } from "../alerts/matcher.js";
 
 export interface UpsertOptions {
   /** บังคับดึงซ้ำแม้ TTL ยังไม่หมด (--force) */
@@ -299,6 +300,9 @@ export function upsertExtractedDorm(
       // ข้อมูล canonical ไม่เปลี่ยน (แหล่งใหม่เพิ่ม coverage) — ยังนับเป็น 'updated' ของ coverage
     }
   }
+
+  // ---- 4b) ประวัติราคา (สำหรับ alert matcher ตรวจ price_drop จริง) ----
+  recordPriceHistory(db, dormId, merged.monthly_equiv_min ?? merged.price_min);
 
   // ---- 5) เขียน dorm_sources ----
   db.prepare(

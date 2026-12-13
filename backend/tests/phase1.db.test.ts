@@ -11,12 +11,13 @@ const EXPECTED_TABLES = [
   "dorm_sources",
   "dorms",
   "pdpa_consents",
+  "price_history",
   "sessions",
   "status_reports",
   "users",
 ];
 
-test("Phase 1: idempotent schema creates all 9 tables with foreign_keys enabled", () => {
+test("Phase 1: idempotent schema creates all 10 tables with foreign_keys enabled", () => {
   const db = openDatabase(":memory:");
   initSchema(db); // second call must be idempotent
   const tables = listTables(db);
@@ -99,7 +100,7 @@ test("Phase 1: relational insert chain and foreign key enforcement", () => {
   db.close();
 });
 
-test("Phase 1: GET /api/health returns 200 with 9 tables and unknown route returns 404", async () => {
+test("Phase 1: GET /api/health returns 200 with 10 tables and unknown route returns 404", async () => {
   const db = openDatabase(":memory:");
   const app = createApp(db);
   const server = app.listen(0, "127.0.0.1");
@@ -117,7 +118,7 @@ test("Phase 1: GET /api/health returns 200 with 9 tables and unknown route retur
     };
     assert.equal(body.status, "ok");
     assert.equal(body.db, "connected");
-    assert.equal(body.tableCount, 9);
+    assert.equal(body.tableCount, 10);
     assert.deepEqual(body.tables, EXPECTED_TABLES);
 
     const notFound = await fetch(`http://127.0.0.1:${port}/api/unknown`);
