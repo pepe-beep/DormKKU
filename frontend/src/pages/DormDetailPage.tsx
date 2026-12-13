@@ -54,7 +54,7 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
         if (e.status === 401) setReportErr("ต้องเข้าสู่ระบบก่อนรายงานสถานะ");
         else if (e.status === 403 && String(e.body.error).includes("PDPA")) {
           setNeedConsent(true);
-          setReportErr("ต้องยินยอมตาม PDPA (สิ่งที่ต้องยินยอม: แสดงชื่อผู้รายงาน) ก่อนจึงจะรายงานได้");
+          setReportErr("รายงานจะแสดงชื่อของคุณ — กรุณายินยอมก่อน (เปลี่ยนใจภายหลังได้)");
         } else if (e.status === 400) setReportErr("ข้อมูลไม่ครบ/ไม่ถูกต้อง");
         else setReportErr(`ส่งไม่สำเร็จ (${e.status})`);
       } else setReportErr("เชื่อมต่อไม่ได้ — ลองอีกครั้ง");
@@ -192,7 +192,7 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
             </button>
             {needConsent && (
               <button className="btn secondary" onClick={giveConsent} data-testid="pdpa-consent-btn">
-                ยินยอม PDPA (แสดงชื่อผู้รายงาน) แล้วรายงานได้
+                ยินยอมให้แสดงชื่อผู้รายงาน (เปลี่ยนใจภายหลังได้)
               </button>
             )}
             {reportMsg && <p className="hint ok" role="status">{reportMsg}</p>}

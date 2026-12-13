@@ -422,3 +422,61 @@ select {
 .seen {
   opacity: 0.62;
 }
+
+/* footer privacy link + consent dialog (มาตรฐานเว็บ: นโยบายอยู่ footer, consent เด้งเป็น dialog) */
+.footer-link {
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+.footer-link:hover {
+  text-decoration: underline;
+}
+.consent-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 100;
+  padding: 12px;
+}
+.consent-box {
+  background: var(--card);
+  border-radius: 16px;
+  max-width: 440px;
+  width: 100%;
+  padding: 18px 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+}
+.consent-box h2 {
+  margin: 0 0 6px;
+}
+.consent-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+.consent-choice input {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--primary);
+  margin-top: 2px;
+}
+.consent-choice span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.consent-choice small {
+  color: var(--muted);
+  font-weight: 400;
+}

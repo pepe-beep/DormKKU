@@ -1,4 +1,5 @@
-// หน้า PDPA (Phase 8): นโยบาย + ให้/ถอนความยินยอมรายวัตถุประสงค์
+// หน้า "นโยบายความเป็นส่วนตัว" (เดิมชื่อหน้า PDPA — UX feedback 14 ธ.ค.: เปลี่ยนเป็นภาษาผู้ใช้)
+// ยังครบเกณฑ์ PDPA: วัตถุประสงค์ + สิทธิ์ + ให้/เพิกถอนความยินยอมรายวัตถุประสงค์
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api.js";
 import { useUser } from "../App.js";
@@ -17,7 +18,7 @@ const PURPOSE_TH: Record<string, string> = {
   alert_subscription: "รับการแจ้งเตือนหอว่าง",
 };
 
-export function PdpaPage() {
+export function PrivacyPage() {
   const { me, refresh } = useUser();
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [msg, setMsg] = useState("");
@@ -51,7 +52,7 @@ export function PdpaPage() {
   if (!me) {
     return (
       <div className="page">
-        <h1>PDPA / ความเป็นส่วนตัว</h1>
+        <h1>ความเป็นส่วนตัวของคุณ</h1>
         {policy && (
           <p className="hint">
             เวอร์ชันนโยบาย {policy.version} — {policy.controller}
@@ -63,7 +64,7 @@ export function PdpaPage() {
   }
 
   return (
-    <div className="page" data-testid="pdpa-page">
+    <div className="page" data-testid="privacy-page">
       <h1>PDPA / ความเป็นส่วนตัว</h1>
       {policy && (
         <>

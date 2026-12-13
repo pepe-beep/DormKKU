@@ -5,7 +5,7 @@ import { SearchPage } from "./pages/SearchPage.js";
 import { DormDetailPage } from "./pages/DormDetailPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
 import { AlertsPage } from "./pages/AlertsPage.js";
-import { PdpaPage } from "./pages/PdpaPage.js";
+import { PrivacyPage } from "./pages/PdpaPage.js";
 import { FavoritesPage } from "./pages/FavoritesPage.js";
 
 interface UserCtx {
@@ -24,6 +24,8 @@ function useHashRoute(): string {
   }, []);
   return route;
 }
+
+import { ConsentDialog } from "./components/ConsentDialog.js";
 
 function Nav({ route }: { route: string }) {
   const { me, refresh } = useUser();
@@ -60,11 +62,11 @@ function Nav({ route }: { route: string }) {
           </a>
         )}
       </div>
+      {/* UX 14 ธ.ค.: เอาแท็บ "PDPA" ออกจากเมนูหลัก — นโยบายอยู่ที่ลิงก์ footer ตามธรรมเนียมเว็บมาตรฐาน */}
       <nav className="nav-row" aria-label="เมนูหลัก">
         {link("#/", "ค้นหาหอ")}
         {link("#/favorites", "❤ โปรด")}
         {link("#/alerts", "แจ้งเตือน")}
-        {link("#/pdpa", "PDPA")}
       </nav>
     </header>
   );
@@ -77,7 +79,8 @@ function Router({ route }: { route: string }) {
   }
   if (path === "#/auth") return <AuthPage />;
   if (path === "#/alerts") return <AlertsPage />;
-  if (path === "#/pdpa") return <PdpaPage />;
+  if (path === "#/pdpa") return <PrivacyPage />; // ลิงก์เก่ายังเปิดได้
+  if (path === "#/privacy") return <PrivacyPage />;
   if (path === "#/favorites") return <FavoritesPage />;
   return <SearchPage />;
 }
@@ -85,6 +88,7 @@ function Router({ route }: { route: string }) {
 export function App() {
   const route = useHashRoute();
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
   const refresh = async () => {
     try {
       const s = await api.session();
@@ -97,6 +101,22 @@ export function App() {
     void refresh();
   }, []);
 
+  // Consent dialog: เด้งครั้งเดียวต่อ user เมื่อยังไม่เคยตัดสินใจเรื่องความยินยอมเลย
+  useEffect(() => {
+    if (!me) return;
+    const decided = me.consents.some(
+      (c) => ["status_report", "alert_subscription"].includes(c.purpose) && (c.accepted || c.revoked_at)
+    );
+    const seenKey = `dormkku_consent_seen_${me.user.id}`;
+    if (!decided && !localStorage.getItem(seenKey)) {
+      setConsentOpen(true);
+      localStorage.setItem(seenKey, "1");
+    }
+  }, [me]);
+
+  const hasActive = (purpose: string) =>
+    !!me?.consents.some((c) => c.purpose === purpose && c.accepted && !c.revoked_at);
+
   return (
     <UserContext.Provider value={{ me, refresh }}>
       <div className="app-shell">
@@ -105,11 +125,38 @@ export function App() {
           <Router route={route} />
         </main>
         <footer className="app-footer">
+          <div>
+            <a href="#/privacy" className="footer-link" data-testid="privacy-link">
+              🔒 นโยบายความเป็นส่วนตัว
+            </a>
+            {me && (
+              <>
+                {" · "}
+                <span className="muted">
+                  {hasActive("status_report") && hasActive("alert_subscription")
+                    ? "ยินยอมใช้ฟีเจอร์ชุมชนครบ"
+                    : hasActive("status_report") || hasActive("alert_subscription")
+                      ? "ยินยอมบางส่วน"
+                      : "ยังไม่ยินยอมฟีเจอร์ชุมชน"}
+                </span>
+                <button className="btn ghost small" onClick={() => setConsentOpen(true)} data-testid="open-consent">
+                  ตั้งค่า
+                </button>
+              </>
+            )}
+          </div>
           <small>
             โครงงาน SC310006 กลุ่ม “เว็บตามหาหอว่าง” · ข้อมูลจาก 6 แหล่งสาธารณะ ·
             สถานะห้องว่างแสดงอย่างซื่อสัตย์ (ยังไม่ยืนยัน = ควรโทรถามก่อนไป)
           </small>
         </footer>
+        <ConsentDialog
+          open={consentOpen}
+          onClose={() => {
+            setConsentOpen(false);
+            void refresh(); // footer ต้องโชว์สถานะความยินยอมล่าสุดทันที
+          }}
+        />
       </div>
     </UserContext.Provider>
   );

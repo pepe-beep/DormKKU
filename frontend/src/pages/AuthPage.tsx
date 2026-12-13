@@ -37,8 +37,8 @@ export function AuthPage() {
             </li>
           ))}
         </ul>
-        <a className="btn ghost" href="#/pdpa">
-          จัดการความยินยอมทั้งหมด →
+        <a className="btn ghost" href="#/privacy">
+          จัดการนโยบายความเป็นส่วนตัว →
         </a>
       </div>
     );

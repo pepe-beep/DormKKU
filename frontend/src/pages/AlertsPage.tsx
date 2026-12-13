@@ -88,7 +88,8 @@ export function AlertsPage() {
       {needConsent && (
         <div className="report-form">
           <p className="hint error" role="alert">
-            ต้องยินยอม PDPA (วัตถุประสงค์: รับการแจ้งเตือน) ก่อนใช้ฟีเจอร์นี้ — ถอนได้ทุกเมื่อที่หน้า PDPA
+            การแจ้งเตือนต้องใช้ความยินยอมของคุณ (เปลี่ยนใจภายหลังได้ที่{" "}
+            <a className="footer-link" href="#/privacy">นโยบายความเป็นส่วนตัว</a>)
           </p>
           <button className="btn primary" onClick={giveConsent} data-testid="alert-consent-btn">
             ยินยอมรับการแจ้งเตือน
