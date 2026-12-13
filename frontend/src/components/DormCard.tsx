@@ -1,0 +1,77 @@
+import { useEffect, useState } from "react";
+import type { Dorm } from "../api.js";
+import { distLabel, formatPrice, zoneLabel } from "../logic/format.js";
+import { StatusBadge } from "./StatusBadge.js";
+import { isFavorite, toggleFavorite } from "../cache/idb.js";
+
+export function DormCard({ dorm }: { dorm: Dorm }) {
+  const [fav, setFav] = useState(false);
+  useEffect(() => {
+    void isFavorite(dorm.id).then(setFav);
+  }, [dorm.id]);
+
+  const amenities: string[] = (() => {
+    try {
+      return JSON.parse(dorm.amenities_json) as string[];
+    } catch {
+      return [];
+    }
+  })();
+
+  const onFav = async () => {
+    const next = await toggleFavorite({ id: dorm.id, name: dorm.name, zone: dorm.zone, phone: dorm.phone });
+    setFav(next);
+  };
+
+  const gender =
+    dorm.gender_policy === "female" ? "หอหญิง" : dorm.gender_policy === "male" ? "หอชาย" : "รับทุกเพศ";
+
+  return (
+    <article className="card" data-testid="dorm-card">
+      <div className="card-head">
+        <a href={`#/dorm/${encodeURIComponent(dorm.id)}`} className="card-title">
+          <h2>{dorm.name}</h2>
+        </a>
+        <button
+          className={`btn fav small${fav ? " active" : ""}`}
+          aria-pressed={fav}
+          aria-label={fav ? `นำ ${dorm.name} ออกจากรายการโปรด` : `บันทึก ${dorm.name} ในรายการโปรด`}
+          onClick={onFav}
+        >
+          {fav ? "♥" : "♡"}
+        </button>
+      </div>
+      <StatusBadge status={dorm.availability_status} source={dorm.availability_source} freshness={dorm.freshness_tier} />
+      <p className="card-line price" data-testid="dorm-price">
+        {formatPrice(dorm.effectivePrice ?? dorm.monthly_equiv_min ?? dorm.price_min ?? null, dorm.price_max)}
+        {dorm.monthly_equiv_min !== null && dorm.monthly_equiv_min !== undefined && (
+          <span className="badge kku">เทียบเท่ารายเดือน</span>
+        )}
+      </p>
+      <p className="card-line">
+        {gender} · {zoneLabel(dorm.zone)}
+      </p>
+      {dorm.distKm !== null && dorm.distKm !== undefined && (
+        <p className="card-line dist" data-testid="dorm-dist">
+          📍 {distLabel(dorm.distKm)}
+        </p>
+      )}
+      {amenities.length > 0 && <p className="card-line muted">{amenities.join(" · ")}</p>}
+      <div className="card-actions">
+        {dorm.phone && (
+          <a className="btn primary" href={`tel:${dorm.phone}`} data-testid="tel-link">
+            📞 โทร {dorm.phone}
+          </a>
+        )}
+        {dorm.line_id && (
+          <a className="btn secondary" href={`https://line.me/ti/p/~${dorm.line_id}`} target="_blank" rel="noreferrer">
+            💬 LINE
+          </a>
+        )}
+        <a className="btn ghost" href={`#/dorm/${encodeURIComponent(dorm.id)}`}>
+          รายละเอียด →
+        </a>
+      </div>
+    </article>
+  );
+}

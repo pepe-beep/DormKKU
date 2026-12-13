@@ -80,6 +80,19 @@ export function authRouter(db: DatabaseSync, authLimiter?: RequestHandler): Rout
     res.json({ ok: true });
   });
 
+  router.get("/api/auth/session", (req, res) => {
+    // 200 เสมอ — ใช้ตรวจสถานะตอนเปิดแอป (แทน /me ที่ 401 แล้ว browser บันทึก console error)
+    const user = getUserFromRequest(db, req);
+    if (!user) {
+      res.json({ authenticated: false });
+      return;
+    }
+    const consents = db
+      .prepare("SELECT purpose, accepted, consented_at, revoked_at FROM pdpa_consents WHERE user_id = ? ORDER BY id")
+      .all(user.id);
+    res.json({ authenticated: true, user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role }, consents });
+  });
+
   router.get("/api/auth/me", (req, res) => {
     const user = getUserFromRequest(db, req);
     if (!user) {

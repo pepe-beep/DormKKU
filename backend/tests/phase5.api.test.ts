@@ -397,6 +397,10 @@ test("Phase 5: PDPA policy endpoint สาธารณะ 200 + มีสิท�
     const rights = p.body.rights as string[];
     assert.equal(rights.length, 4);
     assert.ok(rights.some((r) => r.includes("เพิกถอน")));
+    // /api/auth/session ตอนไม่ล็อกอิน: 200 + authenticated:false (ไม่ 401 กัน console error ฝั่ง frontend)
+    const s = await fetchApi("/api/auth/session");
+    assert.equal(s.status, 200);
+    assert.equal(s.body.authenticated, false);
   } finally {
     closeServer(server);
   }
