@@ -62,7 +62,8 @@ termux-wake-lock        # ห้ามหลับ (ปิดด้วย termux
 | ทำอะไร | คำสั่ง (ใน `~/DormKKU/backend`) |
 |---|---|
 | เปิดระบบ | `node dist/server.js` |
-| อัปเดตข้อมูลหอ (ใช้เน็ต, ~2-3 นาที) | `npm run crawl -- --source=all --limit=10` |
+| อัปเดตข้อมูลประจำ (~2-3 นาที) | `npm run crawl -- --source=all --limit=10` |
+| **ดึงครบทุกประกาศ** (~15-20 นาที แนะนำคืนก่อน demo) | `npm run crawl -- --source=all --limit=200 --force` |
 | รันเทสทั้งหมด (ต้องติดตั้ง dev deps: `npm install` แบบไม่ตัด dev) | `npm test` |
 | หยุด server | Ctrl + C |
 
