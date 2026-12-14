@@ -22,7 +22,11 @@ CREATE TABLE IF NOT EXISTS dorms (
   lat REAL,
   lng REAL,
   image_url TEXT NOT NULL DEFAULT '',
+  images_json TEXT NOT NULL DEFAULT '[]',
   amenities_json TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '',
+  extra_json TEXT NOT NULL DEFAULT '{}',
+  rooms_json TEXT NOT NULL DEFAULT '[]',
   availability_status TEXT NOT NULL DEFAULT 'unverified'
     CHECK (availability_status IN ('vacant', 'full', 'unverified')),
   availability_source TEXT NOT NULL DEFAULT '',

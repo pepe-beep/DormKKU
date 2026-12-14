@@ -6,6 +6,10 @@ export interface SearchFilters {
   maxPrice?: number;
   gender?: "any" | "female" | "male";
   freshness?: "fresh_14d" | "recent_6m" | "stale_6m";
+  maxDistKm?: number;
+  amenities?: string[];
+  maxElectric?: number;
+  maxWater?: number;
   sort?: string;
   lat?: number;
   lng?: number;
@@ -27,6 +31,9 @@ export function buildQuery(f: SearchFilters): string {
   push("maxPrice", f.maxPrice);
   push("gender", f.gender);
   push("freshness", f.freshness);
+  if (f.amenities && f.amenities.length > 0) push("amenities", f.amenities.join(","));
+  push("maxElectric", f.maxElectric);
+  push("maxWater", f.maxWater);
   push("sort", f.sort);
   push("lat", f.lat);
   push("lng", f.lng);

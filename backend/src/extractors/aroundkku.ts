@@ -5,6 +5,7 @@ import { load } from "cheerio";
 import type { CheerioAPI } from "cheerio";
 import type { CrawlContext, CrawlStats, RawDormRecord } from "./types.js";
 import { normalizeThaiPhone, parseThaiDate } from "./validators.js";
+import { decodeHtmlEntities, inferZoneFromText, isPlaceholderImage } from "./geoZone.js";
 
 const BASE = "http://www.aroundkku.com";
 
@@ -22,7 +23,7 @@ export function extractListApi(json: string): AroundKkuListItem[] {
   return arr.map((p) => ({
     externalId: String(p.id),
     url: String(p.link),
-    title: String(p.title?.rendered ?? "").trim(),
+    title: decodeHtmlEntities(String(p.title?.rendered ?? "")).trim(),
     modified: p.modified ?? null,
   }));
 }
@@ -57,22 +58,78 @@ export function parseAroundKkuDetail(html: string): Partial<RawDormRecord> {
   const phone = normalizeThaiPhone(details["เบอร์โทรศัพท์"] ?? "") ?? "";
   const priceMin = parseThaiNumber(details["ราคาเริ่มต้น"] ?? "");
   const priceMax = parseThaiNumber(details["ราคาสูงสุด"] ?? "");
-  const waterRate = details["ค่าน้ำประปา"] ?? "";
-  const electricRate = details["ค่าไฟฟ้า"] ?? "";
-  const deposit = details["ค่าประกัน"] ?? details["เงินประกัน"] ?? "";
-  // โซน: อ่านจากป้าย "โซน:" เท่านั้น — สแกนคำลอยง่ายชน "ต.ในเมือง" ในที่อยู่ (บั๊กที่เจอตอนเทสต์)
+  const waterRate = details["อัตราค่าน้ำ"] ?? details["ค่าน้ำประปา"] ?? details["ค่าน้ำ"] ?? "";
+  const electricRate = details["อัตราค่าไฟ"] ?? details["ค่าไฟฟ้า"] ?? details["ค่าไฟ"] ?? "";
+  const deposit = details["อัตราค่าประกัน"] ?? details["ค่าประกัน"] ?? details["เงินประกัน"] ?? "";
   const zoneMatch = $("body").text().match(/โซน[:\s]*(หลังมอ|กังสดาล|โคลัมโบ|โนนม่วง|ศรีมารัตน์|ในเมือง)/);
-  const zone = zoneMatch ? zoneMatch[1] : "";
-  // รูปหอ: img แรกของหน้าคือ logo เว็บ (บั๊กจริง 14 ธ.ค.) — เลือก img จาก /uploads/ ที่ไม่ใช่ logo
-  // และตัด suffix thumbnail (-150x110.jpg) ให้เป็นไฟล์เต็ม
+  const addrZone = $("#address li").text();
+  const zone = zoneMatch ? zoneMatch[1] : inferZoneFromText(`${details["ที่อยู่"] ?? ""} ${addrZone}`);
   let image = "";
   $("img[src]").each((_, el) => {
     if (image) return;
     const src = ($(el).attr("src") ?? "").trim();
-    if (!/\/uploads\//.test(src) || /logo/i.test(src)) return;
+    if (!/\/uploads\//.test(src) || isPlaceholderImage(src)) return;
     image = src.replace(/-\d+x\d+(\.\w{3,4})$/, "$1");
   });
-  return { phone, priceMin, priceMax, waterRate, electricRate, deposit, zone, imageUrl: image };
+
+  const images: string[] = image ? [image] : [];
+  $("#gallery .detail-slider .item[style]").each((_, el) => {
+    const st = $(el).attr("style") ?? "";
+    const m = st.match(/url\(([^)]+)\)/i);
+    if (!m) return;
+    const u = m[1].replace(/['"]/g, "").trim().replace(/-\d+x\d+(\.\w{3,4})$/, "$1");
+    if (u && !isPlaceholderImage(u) && !images.includes(u) && images.length < 12) {
+      images.push(u);
+    }
+  });
+
+  const amenitiesSet = new Set<string>();
+  $("#features ul.list-features li").each((_, li) => {
+    const t = $(li).text().trim();
+    if (!t) return;
+    if (/^wifi$/i.test(t)) amenitiesSet.add("Wi-Fi");
+    else if (/คีย์การ์ด/.test(t)) amenitiesSet.add("คีย์การ์ด");
+    else if (/ที่จอดรถ/.test(t)) {
+      amenitiesSet.add(t);
+      amenitiesSet.add("ที่จอดรถ");
+    } else {
+      amenitiesSet.add(t);
+    }
+  });
+
+  const description = $("#description p").text().replace(/\s+/g, " ").trim().slice(0, 1000);
+  const descRaw = $("#description").text();
+  const lineM = descRaw.match(/Line\s*ID\s*[:：]*\s*(?:https?:\/\/line\.me\/ti\/p\/~?([^\s<]+)|([@\w.-]{3,40}))/i);
+  const lineId = lineM ? (lineM[1] ?? lineM[2] ?? "").trim() : "";
+  const propType = (details["ประเภทอสังหาริมทรัพย์"] ?? "").trim();
+  const genderPolicy = /หญิง/.test(propType) ? "female" : /ชาย/.test(propType) ? "male" : undefined;
+  const extra: Record<string, string> = {};
+  if (propType) extra["ประเภท"] = propType;
+
+  const coordMatch =
+    html.match(/!3d(1[67]\.\d{4,})!4d(10[0-3]\.\d{4,})/) ??
+    html.match(/["']lat["']\s*:\s*(1[67]\.\d{4,})[^}]{0,60}["']lng["']\s*:\s*(10[0-3]\.\d{4,})/i) ??
+    html.match(/(1[67]\.\d{4,})\s*,\s*(10[0-3]\.\d{4,})/);
+  const lat = coordMatch ? Number(coordMatch[1]) : null;
+  const lng = coordMatch ? Number(coordMatch[2]) : null;
+  return {
+    phone,
+    priceMin,
+    priceMax,
+    waterRate,
+    electricRate,
+    deposit,
+    zone,
+    imageUrl: images[0] ?? image,
+    images,
+    amenities: [...amenitiesSet],
+    description,
+    lineId,
+    genderPolicy,
+    extra,
+    lat,
+    lng,
+  };
 }
 
 export function buildAroundKkuRecord(
@@ -80,7 +137,8 @@ export function buildAroundKkuRecord(
   detail: Partial<RawDormRecord>
 ): RawDormRecord {
   const name = item.title;
-  const genderPolicy = /หญิง/.test(name) ? "female" : /ชาย/.test(name) ? "male" : "any";
+  const genderPolicy =
+    detail.genderPolicy ?? (/หญิง/.test(name) ? "female" : /ชาย/.test(name) ? "male" : "any");
   return {
     sourceName: "aroundkku",
     sourceExternalId: item.externalId,
@@ -98,11 +156,14 @@ export function buildAroundKkuRecord(
     deposit: detail.deposit ?? "",
     leaseMinMonths: null,
     phone: detail.phone ?? "",
-    lineId: "",
-    lat: null,
-    lng: null,
+    lineId: detail.lineId ?? "",
+    lat: detail.lat ?? null,
+    lng: detail.lng ?? null,
     imageUrl: detail.imageUrl ?? "",
-    amenities: [],
+    images: detail.images ?? [],
+    amenities: detail.amenities ?? [],
+    description: detail.description ?? "",
+    extra: detail.extra ?? {},
     availabilityStatus: "unverified", // AroundKKU ไม่มีสถานะห้องว่าง — ซื่อสัตย์
     availabilitySource: "",
     sourceUpdatedAt: item.modified,

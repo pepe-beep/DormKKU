@@ -13,8 +13,9 @@ import {
   normalizeThaiPhone,
   stringSimilarity,
 } from "./validators.js";
-import type { RawDormRecord } from "./types.js";
+import type { DormRoomInfo, RawDormRecord } from "./types.js";
 import { recordPriceHistory } from "../alerts/matcher.js";
+import { isPlaceholderImage } from "./geoZone.js";
 
 export interface UpsertOptions {
   /** บังคับดึงซ้ำแม้ TTL ยังไม่หมด (--force) */
@@ -50,7 +51,11 @@ interface DormRow {
   lat: number | null;
   lng: number | null;
   image_url: string;
+  images_json: string;
   amenities_json: string;
+  description: string;
+  extra_json: string;
+  rooms_json: string;
   availability_status: string;
   availability_source: string;
   freshness_tier: string;
@@ -82,6 +87,38 @@ function generateDormId(raw: RawDormRecord, phone: string): string {
 function pickString(existing: string, incoming: string | null | undefined): string {
   const v = (incoming ?? "").trim();
   return existing || v;
+}
+function pickUtility(existing: string, incoming: string | null | undefined, sameSource: boolean): string {
+  const ex = existing.trim();
+  const inc = (incoming ?? "").trim();
+  if (!ex) return inc;
+  if (!inc) return ex;
+  if (/^\d+(?:\.\d+)?$/.test(ex) && /[ก-๙/]/.test(inc)) return inc;
+  if (sameSource && inc && !/^(?:โทรสอบถาม|ไม่มี|-)$/.test(inc)) return inc;
+  return ex;
+}
+function extractDigitsKey(name: string): string {
+  return (name.match(/\d+/g) ?? []).join("-");
+}
+export function canonicalizeAmenities(list: string[]): string[] {
+  const out: string[] = [];
+  const push = (v: string) => {
+    if (v && !out.includes(v)) out.push(v);
+  };
+  for (const raw of list) {
+    const t = raw.trim();
+    if (!t || t === "ไม่มี" || t === "-") continue;
+    if (/^(?:อินเตอร์เน็ต\s*wifi|wifi|wi-fi|ไวไฟ)$/i.test(t)) push("Wi-Fi");
+    else if (/^(?:ที่จอดรถยนต์|ลานจอดรถ|ที่จอดรถ|ที่จอดรถกลางแจ้ง|ที่จอดรถในร่ม)$/i.test(t)) push("ที่จอดรถ");
+    else if (/^(?:กล้องวงจรปิด(?:\s*\(cctv\))?|cctv)$/i.test(t)) push("กล้องวงจรปิด");
+    else if (/^(?:เจ้าหน้าที่รักษาความปลอดภัย(?:\s*ตลอด\s*24\s*ชั่วโมง)?|หน่วยรักษาความปลอดภัย|รปภ\.?)$/i.test(t)) push("รปภ.");
+    else if (/^(?:เครื่องซักผ้าหยอดเหรียญ|ร้านซัก-รีด\/เครื่องซักผ้าหยอดเหรียญ|เครื่องซักผ้า)$/i.test(t)) push("เครื่องซักผ้า");
+    else if (/^(?:ประตูเข้าคีย์การ์ด|ระบบคีย์การ์ด|ระบบ\s*key\s*card|คีย์การ์ด)$/i.test(t)) push("คีย์การ์ด");
+    else if (/^(?:ลิฟท์|ลิฟต์)$/i.test(t)) push("ลิฟต์");
+    else if (/^(?:ฟิตเนท|ห้องฟิตเนส|ฟิตเนส)$/i.test(t)) push("ฟิตเนส");
+    else push(t);
+  }
+  return out;
 }
 function pickNumber(existing: number | null, incoming: number | null, mode: "min" | "max" | "prefer-new"): number | null {
   if (existing === null) return incoming;
@@ -155,6 +192,29 @@ export function upsertExtractedDorm(
     }
   }
 
+  // ---- 2a-2.5) ชื่อ normalized ตรงกันสูงมาก (similarity >= 0.92) และไม่มีเบอร์/พิกัดขัดแย้งกัน ----
+  if (!dormId && normalized.length >= 6) {
+    const allDorms = db.prepare("SELECT * FROM dorms").all() as unknown as DormRow[];
+    for (const cand of allDorms) {
+      if (raw.dormType === "kku_central" || cand.dorm_type === "kku_central") continue;
+      if (extractDigitsKey(raw.name) !== extractDigitsKey(cand.name)) continue;
+      if (stringSimilarity(normalized, normalizeDormName(cand.name)) < 0.92) continue;
+      if (phone && cand.phone && cand.phone !== phone) continue;
+      if (
+        raw.lat !== null &&
+        raw.lng !== null &&
+        cand.lat !== null &&
+        cand.lng !== null &&
+        haversineKm(raw.lat, raw.lng, cand.lat, cand.lng) > 0.15
+      ) {
+        continue;
+      }
+      dormId = cand.id;
+      existingDorm = cand;
+      break;
+    }
+  }
+
   // ---- 2a-3) ตัวเชื่อมที่แข็งแรงที่สุด: source row เดิมชี้ dorm_id ใด → หอนั้นคือ canonical
   // (บั๊กจริง 13 ธ.ค.: ชื่อหอถูกแก้ใหม่ → generateDormId ได้ id ใหม่ → สร้างหอซ้ำแล้วย้าย
   //  dorm_sources ทิ้งหอเก่าเป็นกาก; phone/GPS ค้นไม่เจอเพราะ dorm.kku ไม่มีทั้งคู่)
@@ -219,7 +279,10 @@ export function upsertExtractedDorm(
     // เพราะ pickString ให้ existing ชนะเสมอ) · ข้ามแหล่ง → ชื่อเดิมก่อนกันชื่อเปลี่ยนมั่ว
     name:
       sameSource && raw.name.trim() ? raw.name.trim() : pickString(existingDorm?.name ?? "", raw.name) || raw.name,
-    zone: pickString(existingDorm?.zone ?? "", raw.zone),
+    zone:
+      (!existingDorm?.zone || existingDorm.zone === "รอบ มข.") && raw.zone && raw.zone !== "รอบ มข."
+        ? raw.zone
+        : pickString(existingDorm?.zone ?? "", raw.zone),
     address: pickString(existingDorm?.address ?? "", raw.address),
     // ค่าเฉพาะเจาะจง ('female'/'male', 'kku_central'/'kku_network') มีน้ำหนักกว่า default ('any'/'private')
     gender_policy:
@@ -236,16 +299,96 @@ export function upsertExtractedDorm(
     price_max:
       sameSource && raw.priceMax !== null ? raw.priceMax : pickNumber(existingDorm?.price_max ?? null, raw.priceMax, "max"),
     monthly_equiv_min: pickNumber(existingDorm?.monthly_equiv_min ?? null, raw.monthlyEquivMin, "min"),
-    water_rate: pickString(existingDorm?.water_rate ?? "", raw.waterRate),
-    electric_rate: pickString(existingDorm?.electric_rate ?? "", raw.electricRate),
-    deposit: pickString(existingDorm?.deposit ?? "", raw.deposit),
+    water_rate: pickUtility(existingDorm?.water_rate ?? "", raw.waterRate, sameSource),
+    electric_rate: pickUtility(existingDorm?.electric_rate ?? "", raw.electricRate, sameSource),
+    deposit: pickUtility(existingDorm?.deposit ?? "", raw.deposit, sameSource),
     lease_min_months: pickNumber(existingDorm?.lease_min_months ?? null, raw.leaseMinMonths, "prefer-new"),
     phone: existingDorm?.phone || phone,
     line_id: pickString(existingDorm?.line_id ?? "", raw.lineId),
     lat: existingDorm?.lat ?? raw.lat,
     lng: existingDorm?.lng ?? raw.lng,
-    image_url: pickString(existingDorm?.image_url ?? "", raw.imageUrl),
-    amenities_json: JSON.stringify([...new Set([...JSON.parse(existingDorm?.amenities_json ?? "[]") as string[], ...raw.amenities])]),
+    ...(() => {
+      let exImgs: string[] = [];
+      try {
+        exImgs = JSON.parse(existingDorm?.images_json ?? "[]") as string[];
+      } catch {
+        exImgs = [];
+      }
+      const candidates = [
+        existingDorm?.image_url ?? "",
+        ...exImgs,
+        raw.imageUrl,
+        ...(raw.images ?? []),
+      ];
+      const mergedImages: string[] = [];
+      for (const u of candidates) {
+        const t = (u ?? "").trim();
+        if (!t || isPlaceholderImage(t)) continue;
+        if (!mergedImages.includes(t)) mergedImages.push(t);
+        if (mergedImages.length >= 12) break;
+      }
+      return {
+        image_url: mergedImages[0] ?? "",
+        images_json: JSON.stringify(mergedImages),
+      };
+    })(),
+    amenities_json: JSON.stringify(
+      canonicalizeAmenities([
+        ...(JSON.parse(existingDorm?.amenities_json ?? "[]") as string[]),
+        ...raw.amenities,
+      ])
+    ),
+    description: (() => {
+      const ex = (existingDorm?.description ?? "").trim();
+      const inc = (raw.description ?? "").trim();
+      const best = inc.length > ex.length ? inc : ex;
+      return best.slice(0, 1500);
+    })(),
+    extra_json: (() => {
+      let ex: Record<string, string> = {};
+      try {
+        ex = JSON.parse(existingDorm?.extra_json ?? "{}") as Record<string, string>;
+      } catch {
+        ex = {};
+      }
+      const next = { ...ex };
+      for (const [k, v] of Object.entries(raw.extra ?? {})) {
+        const val = (v ?? "").trim();
+        if (!val || val === "-" || val === "โทรสอบถาม") continue;
+        if (val === "ไม่มี" && !/ลิฟต์/.test(k)) continue;
+        next[k] = val;
+      }
+      return JSON.stringify(next);
+    })(),
+    rooms_json: (() => {
+      let ex: DormRoomInfo[] = [];
+      try {
+        ex = JSON.parse(existingDorm?.rooms_json ?? "[]") as DormRoomInfo[];
+      } catch {
+        ex = [];
+      }
+      const byName = new Map<string, DormRoomInfo>();
+      for (const r of [...ex, ...(raw.rooms ?? [])]) {
+        const key = (r.name ?? "").trim();
+        if (!key) continue;
+        const prev = byName.get(key);
+        if (!prev) {
+          byName.set(key, r);
+        } else {
+          byName.set(key, {
+            name: key,
+            sizeSqm: r.sizeSqm || prev.sizeSqm,
+            monthlyPrice: r.monthlyPrice || prev.monthlyPrice,
+            dailyPrice: r.dailyPrice || prev.dailyPrice,
+            availability:
+              r.availability && r.availability !== "unverified"
+                ? r.availability
+                : prev.availability,
+          });
+        }
+      }
+      return JSON.stringify([...byName.values()].slice(0, 20));
+    })(),
     availability_status: chosenAvailability.status,
     availability_source: chosenAvailability.source,
     freshness_tier: computeFreshnessTier(mergedSourceUpdated, now),
@@ -259,13 +402,13 @@ export function upsertExtractedDorm(
       `INSERT INTO dorms (
         id, name, zone, address, gender_policy, dorm_type, price_min, price_max,
         monthly_equiv_min, water_rate, electric_rate, deposit, lease_min_months,
-        phone, line_id, lat, lng, image_url, amenities_json,
+        phone, line_id, lat, lng, image_url, images_json, amenities_json, description, extra_json, rooms_json,
         availability_status, availability_source, freshness_tier,
         last_source_updated_at, content_hash, updated_at
       ) VALUES (
         @id, @name, @zone, @address, @gender_policy, @dorm_type, @price_min, @price_max,
         @monthly_equiv_min, @water_rate, @electric_rate, @deposit, @lease_min_months,
-        @phone, @line_id, @lat, @lng, @image_url, @amenities_json,
+        @phone, @line_id, @lat, @lng, @image_url, @images_json, @amenities_json, @description, @extra_json, @rooms_json,
         @availability_status, @availability_source, @freshness_tier,
         @last_source_updated_at, @content_hash, @updated_at
       )`
@@ -288,7 +431,11 @@ export function upsertExtractedDorm(
       lat: merged.lat,
       lng: merged.lng,
       image_url: merged.image_url,
+      images_json: merged.images_json,
       amenities_json: merged.amenities_json,
+      description: merged.description,
+      extra_json: merged.extra_json,
+      rooms_json: merged.rooms_json,
       availability_status: merged.availability_status,
       availability_source: merged.availability_source,
       freshness_tier: merged.freshness_tier,
@@ -306,7 +453,11 @@ export function upsertExtractedDorm(
       deposit: existingDorm.deposit, lease_min_months: existingDorm.lease_min_months,
       phone: existingDorm.phone, line_id: existingDorm.line_id,
       lat: existingDorm.lat, lng: existingDorm.lng, image_url: existingDorm.image_url,
+      images_json: existingDorm.images_json ?? "[]",
       amenities_json: existingDorm.amenities_json,
+      description: existingDorm.description ?? "",
+      extra_json: existingDorm.extra_json ?? "{}",
+      rooms_json: existingDorm.rooms_json ?? "[]",
       availability_status: existingDorm.availability_status,
       availability_source: existingDorm.availability_source,
       freshness_tier: existingDorm.freshness_tier,
@@ -319,7 +470,9 @@ export function upsertExtractedDorm(
         monthly_equiv_min = @monthly_equiv_min, water_rate = @water_rate,
         electric_rate = @electric_rate, deposit = @deposit, lease_min_months = @lease_min_months,
         phone = @phone, line_id = @line_id, lat = @lat, lng = @lng, image_url = @image_url,
-        amenities_json = @amenities_json, availability_status = @availability_status,
+        images_json = @images_json, amenities_json = @amenities_json, description = @description,
+        extra_json = @extra_json, rooms_json = @rooms_json,
+        availability_status = @availability_status,
         availability_source = @availability_source, freshness_tier = @freshness_tier,
         last_source_updated_at = @last_source_updated_at, content_hash = @content_hash,
         updated_at = @updated_at

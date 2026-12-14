@@ -13,6 +13,7 @@ const SOURCE_TH: Record<string, string> = {
   dormkku_official: "หอพัก มข. (ทางการ)",
   rentkrub: "RentKrub",
   nayoo: "NaYoo",
+  propertyhub: "PropertyHub",
 };
 
 export function DormDetailPage({ dormId }: { dormId: string }) {
@@ -25,6 +26,7 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
   const [reportErr, setReportErr] = useState("");
   const [needConsent, setNeedConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [activeImgIdx, setActiveImgIdx] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +81,36 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
   if (!detail) return <div className="page"><p className="hint">กำลังโหลด…</p></div>;
 
   const d = detail.dorm;
+  const extra: Record<string, string> = (() => {
+    try {
+      return JSON.parse(d.extra_json ?? "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  })();
+  const rooms: Array<{
+    name: string;
+    sizeSqm?: string;
+    monthlyPrice?: string;
+    dailyPrice?: string;
+    availability?: string;
+  }> = (() => {
+    try {
+      return JSON.parse(d.rooms_json ?? "[]");
+    } catch {
+      return [];
+    }
+  })();
+  const images: string[] = (() => {
+    try {
+      const arr = JSON.parse(d.images_json ?? "[]") as string[];
+      if (Array.isArray(arr) && arr.length > 0) return arr;
+    } catch {
+      // ignore
+    }
+    return d.image_url ? [d.image_url] : [];
+  })();
+  const mainImg = images[activeImgIdx] ?? images[0] ?? d.image_url;
   const amenities: string[] = (() => {
     try {
       return JSON.parse(d.amenities_json) as string[];
@@ -102,16 +134,38 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
         ← กลับไปค้นหา
       </a>
       <h1>{d.name}</h1>
-      {d.image_url && (
-        <img
-          className="detail-img"
-          src={d.image_url}
-          alt={`รูป ${d.name}`}
-          loading="lazy"
-          onError={(e) => {
-            e.currentTarget.style.display = "none";
-          }}
-        />
+      {mainImg && (
+        <a href={mainImg} target="_blank" rel="noreferrer" title="กดเพื่อดูรูปขนาดเต็ม">
+          <img
+            className="detail-img"
+            src={mainImg}
+            alt={`รูป ${d.name}`}
+            loading="lazy"
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        </a>
+      )}
+      {images.length > 1 && (
+        <div>
+          <p className="muted" style={{ margin: "4px 0 6px", fontSize: "0.85rem" }}>
+            รูปตัวอย่างภายใน ({images.length} รูป)
+          </p>
+          <div className="gallery-strip">
+            {images.map((u, idx) => (
+              <button
+                key={u}
+                type="button"
+                className={`gallery-thumb${idx === activeImgIdx ? " active" : ""}`}
+                onClick={() => setActiveImgIdx(idx)}
+                aria-label={`ดูรูปที่ ${idx + 1}`}
+              >
+                <img src={u} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       <StatusBadge status={d.availability_status} source={d.availability_source} freshness={d.freshness_tier} />
       <p className="card-line price">{formatPrice(d.monthly_equiv_min ?? d.price_min ?? null, d.price_max)}</p>
@@ -126,7 +180,7 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
         </p>
       )}
       {amenities.length > 0 && (
-        <div className="chip-row">
+        <div className="chip-row amenity-row">
           {amenities.map((a) => (
             <span key={a} className="chip static">
               {a}
@@ -156,6 +210,71 @@ export function DormDetailPage({ dormId }: { dormId: string }) {
           🗺 เปิดใน Google Maps
         </a>
       </div>
+
+      {d.description && (
+        <section>
+          <h2>รายละเอียดเพิ่มเติม</h2>
+          <p className="dorm-desc">{d.description}</p>
+        </section>
+      )}
+
+      {Object.keys(extra).length > 0 && (
+        <section>
+          <h2>ข้อมูลอาคารและเงื่อนไขเพิ่มเติม</h2>
+          <dl className="info-grid">
+            {Object.entries(extra).map(([k, v]) => (
+              <div key={k} className="info-item">
+                <dt>{k}</dt>
+                <dd>
+                  {/^https?:\/\//.test(v) ? (
+                    <a href={v} target="_blank" rel="noreferrer">
+                      เปิดลิงก์
+                    </a>
+                  ) : (
+                    v
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {rooms.length > 0 && (
+        <section>
+          <h2>ประเภทห้องพัก ({rooms.length} แบบ)</h2>
+          <div className="table-wrap">
+            <table className="room-table">
+              <thead>
+                <tr>
+                  <th>ประเภทห้อง</th>
+                  <th>ขนาด</th>
+                  <th>รายเดือน</th>
+                  <th>สถานะ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rooms.map((rm) => (
+                  <tr key={rm.name}>
+                    <td>{rm.name}</td>
+                    <td>{rm.sizeSqm || "—"}</td>
+                    <td>{rm.monthlyPrice || "—"}</td>
+                    <td>
+                      {rm.availability === "vacant" ? (
+                        <span className="badge green">ว่าง</span>
+                      ) : rm.availability === "full" ? (
+                        <span className="badge red">เต็ม</span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section>
         <h2>พบในแหล่งข้อมูล {detail.sources.length} แหล่ง</h2>

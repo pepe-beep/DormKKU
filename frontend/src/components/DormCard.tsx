@@ -75,6 +75,13 @@ export function DormCard({ dorm }: { dorm: Dorm }) {
           📍 {distLabel(dorm.distKm)}
         </p>
       )}
+      {(dorm.water_rate || dorm.electric_rate) && (
+        <p className="card-line muted">
+          {[dorm.water_rate ? `ค่าน้ำ ${dorm.water_rate}` : "", dorm.electric_rate ? `ค่าไฟ ${dorm.electric_rate}` : ""]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {amenities.length > 0 && <p className="card-line muted">{amenities.join(" · ")}</p>}
       <div className="card-actions">
         {dorm.phone && (

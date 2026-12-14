@@ -7,10 +7,11 @@ import { PoliteHttp } from "./http.js";
 import { runAlertMatcher } from "../alerts/matcher.js";
 import type { SourceName } from "./types.js";
 
-function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number; force: boolean } {
+function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number; force: boolean; parallel: boolean } {
   let source: SourceName | "all" = "all";
   let limit = 5;
   let force = false;
+  let parallel = false;
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -19,6 +20,7 @@ function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number;
     else if (a === "--limit") { limit = Number(argv[++i]) || 5; }
     else if (a.startsWith("--limit=")) { limit = Number(a.slice("--limit=".length)) || 5; }
     else if (a === "--force") { force = true; }
+    else if (a === "--parallel") { parallel = true; }
     else if (!a.startsWith("--")) positional.push(a);
   }
   if (positional.length > 0) source = positional[0] as SourceName | "all";
@@ -27,7 +29,7 @@ function parseArgs(argv: string[]): { source: SourceName | "all"; limit: number;
     console.error(`ไม่รู้จักแหล่งข้อมูล: ${source} (ที่มี: all, ${valid.join(", ")})`);
     process.exit(2);
   }
-  return { source, limit, force };
+  return { source, limit, force, parallel };
 }
 
 async function main(): Promise<void> {
@@ -35,7 +37,7 @@ async function main(): Promise<void> {
   const db = openDatabase(config.dbPath);
   const sources: SourceName[] = args.source === "all" ? [...ALL_SOURCE_NAMES] : [args.source];
 
-  console.log(`[crawl] sources=${sources.join(",")} limit=${args.limit} force=${args.force}`);
+  console.log(`[crawl] sources=${sources.join(",")} limit=${args.limit} force=${args.force} parallel=${args.parallel}`);
   // watermark ของ alert matcher: ใช้ finished_at ล่าสุดของรอบที่เคย completed (เทียบ string กับ
   // dorms.updated_at ซึ่งเป็น format 'YYYY-MM-DD HH:MM:SS' เดียวกัน) — ครั้งแรกใช้เวลาเริ่มรอบนี้
   // (แก้ค้าง: เดิมใช้ Date ในหน่วยความจำ + toISOString มี 'T' ทำให้เทียบ string ผิดในวันเดียวกัน)
@@ -48,7 +50,8 @@ async function main(): Promise<void> {
     .get() as { m: string | null };
   const matcherSinceIso = prevDone.m ?? crawlStartedIso;
 
-  for (const sourceName of sources) {
+  const t0 = Date.now();
+  const runSource = async (sourceName: SourceName) => {
     const adapter = getAdapter(sourceName);
     const runInfo = db
       .prepare(
@@ -95,7 +98,16 @@ async function main(): Promise<void> {
       ).run(msg.slice(0, 500), crawlRunId);
       console.error(`[crawl] === ${sourceName} ล้มเหลว: ${msg}`);
     }
+  };
+
+  if (args.parallel) {
+    await Promise.all(sources.map(runSource));
+  } else {
+    for (const sourceName of sources) {
+      await runSource(sourceName);
+    }
   }
+  console.log(`[crawl] รวมเวลาทั้งหมด ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   const totals = db.prepare(
     "SELECT source_name, status, items_discovered, items_new, items_updated, items_failed FROM crawl_runs ORDER BY id DESC LIMIT ?"
@@ -106,10 +118,12 @@ async function main(): Promise<void> {
     "SELECT COUNT(*) AS n FROM dorms WHERE phone != ''"
   ).get() as { n: number };
   const dormCount = db.prepare("SELECT COUNT(*) AS n FROM dorms").get() as { n: number };
+  const imageCount = db.prepare("SELECT COUNT(*) AS n FROM dorms WHERE image_url != ''").get() as { n: number };
+  const coordCount = db.prepare("SELECT COUNT(*) AS n FROM dorms WHERE lat IS NOT NULL").get() as { n: number };
   const fakeCheck = db.prepare(
     "SELECT COUNT(*) AS n FROM dorms WHERE phone LIKE '001%' OR phone LIKE '015%' OR phone = '0646954719'"
   ).get() as { n: number };
-  console.log(`[crawl] ฐานข้อมูล: หอทั้งหมด ${dormCount.n} · มีเบอร์ ${phoneCount.n} · เบอร์ปลอม ${fakeCheck.n} (ต้องเป็น 0)`);
+  console.log(`[crawl] ฐานข้อมูล: หอทั้งหมด ${dormCount.n} · มีเบอร์ ${phoneCount.n} · มีรูป ${imageCount.n} · มีพิกัด ${coordCount.n} · เบอร์ปลอม ${fakeCheck.n} (ต้องเป็น 0)`);
 
   // ---- Alert Matcher หลัง crawl: จับคู่หอที่เปลี่ยนในรอบนี้กับ alerts ที่ active ----
   try {

@@ -8,18 +8,39 @@ import type { SearchFilters } from "../logic/format.js";
 type Gender = "any" | "female" | "male" | "";
 type Fresh = "fresh_14d" | "recent_6m" | "stale_6m" | "";
 
+const AMENITY_OPTIONS = [
+  "แอร์",
+  "พัดลม",
+  "ทีวี",
+  "ตู้เย็น",
+  "เฟอร์นิเจอร์",
+  "กล้องวงจรปิด",
+  "เครื่องทำน้ำอุ่น",
+  "Wi-Fi",
+  "ที่จอดรถ",
+  "ลิฟต์",
+  "คีย์การ์ด",
+  "เครื่องซักผ้า",
+  "ฟิตเนส",
+  "รปภ.",
+];
+
 export function SearchPage() {
   const [q, setQ] = useState("");
   const [landmark, setLandmark] = useState<string>("");
   const [maxPrice, setMaxPrice] = useState<string>("");
   const [gender, setGender] = useState<Gender>("");
   const [freshness, setFreshness] = useState<Fresh>("");
+  const [maxElectric, setMaxElectric] = useState<string>("");
+  const [maxWater, setMaxWater] = useState<string>("");
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
   const [sort, setSort] = useState("relevance");
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsBusy, setGpsBusy] = useState(false);
   const [gpsError, setGpsError] = useState("");
 
   const [landmarks, setLandmarks] = useState<Landmark[]>([]);
+  const [lmTab, setLmTab] = useState<"zone" | "faculty" | "hub">("zone");
   const [res, setRes] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,6 +63,9 @@ export function SearchPage() {
         maxPrice: maxPrice ? Number(maxPrice) : undefined,
         gender: (gender || undefined) as SearchFilters["gender"],
         freshness: (freshness || undefined) as SearchFilters["freshness"],
+        amenities: selectedAmenities.length > 0 ? selectedAmenities : undefined,
+        maxElectric: maxElectric ? Number(maxElectric) : undefined,
+        maxWater: maxWater ? Number(maxWater) : undefined,
         sort: gps || landmark ? "distance" : sort,
         lat: gps?.lat,
         lng: gps?.lng,
@@ -73,7 +97,7 @@ export function SearchPage() {
       if (debounce.current) clearTimeout(debounce.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, landmark, maxPrice, gender, freshness, sort, gps]);
+  }, [q, landmark, maxPrice, gender, freshness, maxElectric, maxWater, selectedAmenities, sort, gps]);
 
   const nearMe = () => {
     if (!("geolocation" in navigator)) {
@@ -100,6 +124,10 @@ export function SearchPage() {
     setGps(null);
   };
 
+  const toggleAmenity = (item: string) => {
+    setSelectedAmenities((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
+  };
+
   return (
     <div className="page">
       <h1>ค้นหาหอพักรอบ ม.ขอนแก่น</h1>
@@ -116,7 +144,7 @@ export function SearchPage() {
         <input
           id="q"
           type="search"
-          placeholder="เช่น ใกล้อาคารวิทยวิภาส, gungsadan, หอหญิง แอร์"
+          placeholder="เช่น กังสดาล, ค่าไฟไม่เกิน 7, พัดลม ทีวี ตู้เย็น เครื่องทำน้ำอุ่น"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           data-testid="search-input"
@@ -138,17 +166,51 @@ export function SearchPage() {
 
       <fieldset className="filter-group">
         <legend>แลนด์มาร์ก (แตะเพื่อกรอง + เรียงตามระยะ)</legend>
-        <div className="chip-row" data-testid="landmark-chips">
-          {landmarks.map((l) => (
-            <button
-              key={l.key}
-              className={`chip${landmark === l.key ? " active" : ""}`}
-              aria-pressed={landmark === l.key}
-              onClick={() => selectLandmark(l.key)}
-            >
-              {l.name.split(" ")[0]}
+        <div className="tab-row" role="tablist" aria-label="หมวดแลนด์มาร์ก">
+          {(
+            [
+              ["zone", "ย่าน / ประตู"],
+              ["faculty", "คณะ / วิทยาลัย"],
+              ["hub", "ศูนย์กลาง / รพ."],
+            ] as const
+          ).map(([cat, label]) => {
+            const count = landmarks.filter((l) => (l.category ?? "zone") === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={lmTab === cat}
+                className={`tab-btn${lmTab === cat ? " active" : ""}`}
+                onClick={() => setLmTab(cat)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
+        {landmark && (
+          <p className="card-line muted" style={{ margin: "4px 0 8px" }}>
+            เลือกอยู่: <strong>{landmarks.find((l) => l.key === landmark)?.name ?? landmark}</strong>{" "}
+            <button type="button" className="btn ghost small" onClick={() => setLandmark("")}>
+              ✕ ล้าง
             </button>
-          ))}
+          </p>
+        )}
+        <div className="chip-row landmark-row" data-testid="landmark-chips">
+          {landmarks
+            .filter((l) => (l.category ?? "zone") === lmTab)
+            .map((l) => (
+              <button
+                key={l.key}
+                type="button"
+                className={`chip${landmark === l.key ? " active" : ""}`}
+                aria-pressed={landmark === l.key}
+                onClick={() => selectLandmark(l.key)}
+              >
+                {l.shortName ?? l.name.split(" ")[0]}
+              </button>
+            ))}
           {landmarks.length === 0 && <span className="hint">กำลังโหลดแลนด์มาร์ก…</span>}
         </div>
       </fieldset>
@@ -196,6 +258,41 @@ export function SearchPage() {
               <option value="freshness">ข้อมูลสดก่อน</option>
             </select>
           </label>
+          <label className="filter">
+            ค่าไฟสูงสุด (บาท/หน่วย)
+            <select value={maxElectric} onChange={(e) => setMaxElectric(e.target.value)} aria-label="ค่าไฟสูงสุด">
+              <option value="">ไม่จำกัด</option>
+              <option value="7">≤ 7 บาท/หน่วย</option>
+              <option value="8">≤ 8 บาท/หน่วย</option>
+              <option value="9">≤ 9 บาท/หน่วย</option>
+            </select>
+          </label>
+          <label className="filter">
+            ค่าน้ำสูงสุด (บาท)
+            <select value={maxWater} onChange={(e) => setMaxWater(e.target.value)} aria-label="ค่าน้ำสูงสุด">
+              <option value="">ไม่จำกัด</option>
+              <option value="20">≤ 20 บาท/หน่วย</option>
+              <option value="30">≤ 30 บาท/หน่วย</option>
+              <option value="100">≤ 100 บาท (เหมา)</option>
+              <option value="150">≤ 150 บาท (เหมา)</option>
+            </select>
+          </label>
+        </div>
+        <div className="chip-row amenity-row" aria-label="สิ่งอำนวยความสะดวก">
+          {AMENITY_OPTIONS.map((item) => {
+            const active = selectedAmenities.includes(item);
+            return (
+              <button
+                key={item}
+                type="button"
+                className={`chip compact${active ? " active" : ""}`}
+                aria-pressed={active}
+                onClick={() => toggleAmenity(item)}
+              >
+                {item}
+              </button>
+            );
+          })}
         </div>
       </fieldset>
 

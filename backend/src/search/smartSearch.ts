@@ -27,6 +27,9 @@ export interface SmartSearchParams {
   lng?: number;
   landmark?: string;
   maxDistKm?: number;
+  amenities?: string[];
+  maxElectric?: number;
+  maxWater?: number;
   sort?: SortMode;
   limit?: number;
   offset?: number;
@@ -41,6 +44,8 @@ export interface DormSearchRow {
   price_min: number | null;
   price_max: number | null;
   monthly_equiv_min: number | null;
+  water_rate: string;
+  electric_rate: string;
   phone: string;
   line_id: string;
   lat: number | null;
@@ -75,7 +80,68 @@ export interface SmartSearchResponse {
   tookMs: number;
 }
 
-const MAX_SCAN = 600; // เพดานแถวที่โหลดมา scoring ใน JS (สำรองอนาคตข้อมูลโต)
+const MAX_SCAN = 2000; // เพดานแถวที่โหลดมา scoring ใน JS (รองรับ 820+ หอครบทุกแห่ง)
+
+const CANONICAL_AMENITIES = [
+  "แอร์",
+  "พัดลม",
+  "ทีวี",
+  "ตู้เย็น",
+  "เฟอร์นิเจอร์",
+  "กล้องวงจรปิด",
+  "เครื่องทำน้ำอุ่น",
+  "ไวไฟ",
+  "ที่จอดรถ",
+  "ลิฟต์",
+  "คีย์การ์ด",
+  "เครื่องซักผ้า",
+  "ฟิตเนส",
+  "รปภ",
+].map((a) => normalizeSearchText(a));
+
+function parseRateNumber(rate: string): number | null {
+  const m = rate.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function extractUtilityIntent(q: string): {
+  cleanedQ: string;
+  maxElectric?: number;
+  maxWater?: number;
+  waterFlat: boolean;
+} {
+  let cleanedQ = q;
+  let maxElectric: number | undefined;
+  let maxWater: number | undefined;
+  let waterFlat = false;
+
+  cleanedQ = cleanedQ.replace(
+    /(?<![ก-๙])(?:ค่า)?ไฟ\s*(?:ไม่เกิน|<=|≤|ไม่ถึง|หน่วยละ)?\s*(\d+(?:\.\d+)?)\s*(?:บาท(?:\/หน่วย)?)?/g,
+    (_, num) => {
+      const n = Number(num);
+      if (Number.isFinite(n) && n > 0 && n <= 50) maxElectric = n;
+      return " ";
+    }
+  );
+
+  cleanedQ = cleanedQ.replace(
+    /(?:ค่า)?น้ำ\s*(?:ไม่เกิน|<=|≤|ไม่ถึง|หน่วยละ|เหมา)?\s*(\d+(?:\.\d+)?)\s*(?:บาท(?:\/(?:หน่วย|คน\/เดือน|เดือน))?)?/g,
+    (_, num) => {
+      const n = Number(num);
+      if (Number.isFinite(n) && n > 0 && n <= 1000) maxWater = n;
+      return " ";
+    }
+  );
+
+  if (/ค่าน้ำเหมา|น้ำเหมา|เหมาจ่าย/.test(cleanedQ)) {
+    waterFlat = true;
+    cleanedQ = cleanedQ.replace(/ค่าน้ำเหมา|น้ำเหมา|เหมาจ่าย/g, " ");
+  }
+
+  return { cleanedQ: cleanedQ.replace(/\s+/g, " ").trim(), maxElectric, maxWater, waterFlat };
+}
 
 const FRESH_SCORE: Record<string, number> = {
   fresh_14d: 1,
@@ -166,12 +232,21 @@ export function smartSearch(db: DatabaseSync, params: SmartSearchParams): SmartS
   const anchor = hit
     ? { landmark: hit.landmark, source: "landmark" as const }
     : params.lat !== undefined && params.lng !== undefined
-      ? { landmark: { key: "gps", name: "ตำแหน่งของฉัน", aliases: [], lat: params.lat, lng: params.lng } as Landmark, source: "gps" as const }
+      ? { landmark: { key: "gps", name: "ตำแหน่งของฉัน", shortName: "ตำแหน่งของฉัน", category: "zone", aliases: [], lat: params.lat, lng: params.lng } as Landmark, source: "gps" as const }
       : null;
 
-  // ---- 3) ข้อความค้น (คาราโอเกะ → tokenize) + เพศจากข้อความ ----
-  const qEnriched = params.q ? applyKaraoke(params.q) : "";
+  // ---- 3) ข้อความค้น (utility intent + คาราโอเกะ → tokenize) + เพศ + สิ่งอำนวยความสะดวก ----
+  const utilIntent = params.q ? extractUtilityIntent(params.q) : { cleanedQ: "", waterFlat: false };
+  const qEnriched = utilIntent.cleanedQ ? applyKaraoke(utilIntent.cleanedQ) : "";
   const qTokens = tokenize(qEnriched);
+  const maxElectric = params.maxElectric ?? utilIntent.maxElectric;
+  const maxWater = params.maxWater ?? utilIntent.maxWater;
+  const requiredAmenities = [
+    ...new Set([
+      ...(params.amenities ?? []).map((a) => normalizeSearchText(applyKaraoke(a))).filter(Boolean),
+      ...qTokens.filter((t) => CANONICAL_AMENITIES.includes(t)),
+    ]),
+  ];
   // intent เพศจากข้อความ = เข้ม (เฉพาะเพศนั้นจริง ไม่รวม 'any')
   // ส่วน params.gender ที่ผู้ใช้เลือกเอง = หลวม (หอ 'any' รับทุกเพศ จึงตรงด้วย)
   const strictGender = params.gender === undefined ? genderIntent(params.q) : undefined;
@@ -193,16 +268,31 @@ export function smartSearch(db: DatabaseSync, params: SmartSearchParams): SmartS
       : null;
     if (anchor && params.maxDistKm !== undefined && (distKm === null || distKm > params.maxDistKm)) continue;
 
+    if (maxElectric !== undefined) {
+      const eNum = parseRateNumber(row.electric_rate ?? "");
+      if (eNum === null || eNum > maxElectric) continue;
+    }
+    if (maxWater !== undefined) {
+      const wNum = parseRateNumber(row.water_rate ?? "");
+      if (wNum === null || wNum > maxWater) continue;
+    }
+    if (utilIntent.waterFlat && !/เหมา|คน\/เดือน|\/เดือน/.test(row.water_rate ?? "")) continue;
+
     const nameN = normalizeSearchText(row.name);
     const zoneN = normalizeSearchText(row.zone);
     let amenities: string[] = [];
     try { amenities = JSON.parse(row.amenities_json) as string[]; } catch { amenities = []; }
-    // amenity ผ่านคาราโอเกะด้วย: "wifi" (latin ในฐานข้อมูล) ↔ "ไวไฟ" (ใน query)
+    // amenity ผ่านคาราโอเกะด้วย: "wifi" / "Wi-Fi" ↔ "ไวไฟ" (ใน query)
     const amenN = normalizeSearchText(applyKaraoke(amenities.join(" ")));
+    if (requiredAmenities.length > 0 && !requiredAmenities.every((req) => amenN.includes(req))) continue;
+
+    const utilityN = normalizeSearchText(
+      `${row.water_rate ? `ค่าน้ำ ${row.water_rate}` : ""} ${row.electric_rate ? `ค่าไฟ ${row.electric_rate}` : ""}`
+    );
 
     let textScore = 0;
     if (qTokens.length > 0) {
-      const targets = [nameN, zoneN, amenN];
+      const targets = [nameN, zoneN, amenN, utilityN];
       for (const tok of qTokens) {
         const best = Math.max(...targets.map((t) => tokenScore(tok, t)));
         textScore += best; // เฉลี่ยบูชื่อ/ซ้ำ: ถ่วงน้ำหนักชื่อมากกว่าโซน/สิ่งอำนวยความสะดวก

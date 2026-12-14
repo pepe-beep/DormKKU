@@ -5,29 +5,29 @@ import test from "node:test";
 import { openDatabase } from "../src/db/database.js";
 import type { DatabaseSync } from "node:sqlite";
 import { smartSearch } from "../src/search/smartSearch.js";
-import { findLandmark, applyKaraoke, normalizeSearchText } from "../src/search/landmarks.js";
+import { LANDMARKS, findLandmark, applyKaraoke, normalizeSearchText } from "../src/search/landmarks.js";
 
 function seedDb(): DatabaseSync {
   const db = openDatabase(":memory:");
   const ins = db.prepare(
     `INSERT INTO dorms (id, name, zone, gender_policy, dorm_type, price_min, price_max,
-       monthly_equiv_min, phone, line_id, lat, lng, image_url, amenities_json,
+       monthly_equiv_min, water_rate, electric_rate, phone, line_id, lat, lng, image_url, amenities_json,
        availability_status, freshness_tier, last_source_updated_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'unverified', ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'unverified', ?, ?, ?)`
   );
-  const rows: [string, string, string, string, string, number | null, number | null, number | null, string, string, number | null, number | null, string, string, string, string][] = [
-    ["d1", "หอพักหญิงกังสดาลวิว", "กังสดาล", "female", "private", 2800, 3500, null, "0812345678", "", 16.4650, 102.8243, '["แอร์","wifi","ลิฟต์"]', "fresh_14d", "2026-12-10", "2026-12-10"],
-    ["d2", "หอพักชายหลังมอสบาย", "หลังมอ", "male", "private", 3500, 4200, null, "0898765432", "", 16.4388, 102.8237, '["พัดลม"]', "recent_6m", "2026-08-01", "2026-08-01"],
-    ["d3", "หอพักกาซะลองเพลส", "รอบ มข. (หอเครือข่าย มข.)", "female", "kku_network", 4000, null, null, "0868541742", "", 16.4390, 102.8240, '["แอร์"]', "stale_6m", "2026-01-15", "2026-01-15"],
-    ["d4", "หอพัก มข. 1 (หอพักส่วนกลาง มข.)", "ในมหาวิทยาลัย", "female", "kku_central", null, null, 660, "043202842", "", null, null, '[]', "fresh_14d", "2026-12-11", "2026-12-11"],
-    ["d5", "โนนม่วงการ์เดน", "โนนม่วง", "any", "private", 2500, 3000, null, "0931112222", "", 16.4812, 102.8197, '["wifi"]', "fresh_14d", "2026-12-08", "2026-12-08"],
-    ["d6", "สามเหลี่ยมเพลส", "สามเหลี่ยม", "female", "private", 3200, 3800, null, "0942223333", "", 16.4672, 102.8263, '["แอร์","wifi"]', "recent_6m", "2026-09-20", "2026-09-20"],
-    ["d7", "สีฐานเรสซิเด้นท์", "หน้า มข.", "any", "private", 2600, 3100, null, "0953334444", "", 16.4698, 102.8188, '["แอร์"]', "fresh_14d", "2026-12-09", "2026-12-09"],
-    ["d8", "วิวดีคอนโดใกล้วิทยาศาสตร์", "หลังมอ", "female", "private", 3000, 3600, null, "0964445555", "", 16.4442, 102.8278, '["แอร์","wifi"]', "fresh_14d", "2026-12-12", "2026-12-12"],
-    ["d9", "ศรีนครินทร์เพลส", "ศรีนครินทร์", "female", "private", 2200, 2600, null, "0975556666", "", 16.4352, 102.8352, '[]', "fresh_14d", "2026-12-05", "2026-12-05"],
-    ["d10", "หอพักไม่มีพิกัดเก่า", "ในเมือง", "any", "private", 1800, 2000, null, "", "", null, null, '[]', "stale_6m", "2025-05-01", "2025-05-01"],
-    ["d11", "วิศวะคอนโด", "หน้า มข.", "male", "private", 2900, 3300, null, "0986667777", "", 16.4478, 102.8148, '["แอร์","ลิฟต์"]', "fresh_14d", "2026-12-07", "2026-12-07"],
-    ["d12", "ห้องเช่าราคาถูกในเมือง", "ในเมือง", "any", "private", 2000, 2400, null, "0997778888", "", 16.4430, 102.8350, '["พัดลม"]', "fresh_14d", "2026-12-06", "2026-12-06"],
+  const rows: [string, string, string, string, string, number | null, number | null, number | null, string, string, string, string, number | null, number | null, string, string, string, string][] = [
+    ["d1", "หอพักหญิงกังสดาลวิว", "กังสดาล", "female", "private", 2800, 3500, null, "100 บาท/คน/เดือน", "7 บาท/หน่วย", "0812345678", "", 16.4650, 102.8243, '["แอร์","wifi","ลิฟต์"]', "fresh_14d", "2026-12-10", "2026-12-10"],
+    ["d2", "หอพักชายหลังมอสบาย", "หลังมอ", "male", "private", 3500, 4200, null, "25 บาท/หน่วย", "8 บาท/หน่วย", "0898765432", "", 16.4796, 102.8231, '["พัดลม","ทีวี","ตู้เย็น","เครื่องทำน้ำอุ่น"]', "fresh_14d", "2026-12-09", "2026-12-09"],
+    ["d3", "หอพักกาซะลองเพลส", "รอบ มข. (หอเครือข่าย มข.)", "female", "kku_network", 4000, null, null, "", "", "0868541742", "", 16.4760, 102.8198, '["แอร์"]', "stale_6m", "2026-01-15", "2026-01-15"],
+    ["d4", "หอพัก มข. 1 (หอพักส่วนกลาง มข.)", "ในมหาวิทยาลัย", "female", "kku_central", null, null, 660, "", "", "043202842", "", null, null, '[]', "fresh_14d", "2026-12-11", "2026-12-11"],
+    ["d5", "โนนม่วงการ์เดน", "โนนม่วง", "any", "private", 2500, 3000, null, "", "", "0931112222", "", 16.4832, 102.8205, '["wifi"]', "fresh_14d", "2026-12-08", "2026-12-08"],
+    ["d6", "สามเหลี่ยมเพลส", "สามเหลี่ยม", "female", "private", 3200, 3800, null, "", "", "0942223333", "", 16.4536, 102.8312, '["แอร์","wifi"]', "recent_6m", "2026-09-20", "2026-09-20"],
+    ["d7", "สีฐานเรสซิเด้นท์", "หน้า มข.", "any", "private", 2600, 3100, null, "", "", "0953334444", "", 16.4423, 102.8146, '["แอร์"]', "fresh_14d", "2026-12-09", "2026-12-09"],
+    ["d8", "วิวดีคอนโดใกล้วิทยาศาสตร์", "หลังมอ", "female", "private", 3000, 3600, null, "", "", "0964445555", "", 16.4757, 102.8250, '["แอร์","wifi"]', "fresh_14d", "2026-12-12", "2026-12-12"],
+    ["d9", "ศรีนครินทร์เพลส", "ศรีนครินทร์", "female", "private", 2200, 2600, null, "", "", "0975556666", "", 16.4683, 102.8303, '[]', "fresh_14d", "2026-12-05", "2026-12-05"],
+    ["d10", "หอพักไม่มีพิกัดเก่า", "ในเมือง", "any", "private", 1800, 2000, null, "", "", "", "", null, null, '[]', "stale_6m", "2025-05-01", "2025-05-01"],
+    ["d11", "วิศวะคอนโด", "หน้า มข.", "male", "private", 2900, 3300, null, "", "", "0986667777", "", 16.4726, 102.8229, '["แอร์","ลิฟต์"]', "fresh_14d", "2026-12-07", "2026-12-07"],
+    ["d12", "ห้องเช่าราคาถูกในเมือง", "ในเมือง", "any", "private", 2000, 2400, null, "", "", "0997778888", "", 16.4430, 102.8350, '["พัดลม"]', "fresh_14d", "2026-12-06", "2026-12-06"],
   ];
   for (const r of rows) ins.run(...r);
   return db;
@@ -51,7 +51,7 @@ test("Phase 4: คาราโอเกะ + normalize สาธารณูป�
 
 test("Phase 4: findLandmark ตรงตัว + ทนสะกดผิด + ไม่รู้จัก = null", () => {
   assert.equal(findLandmark("กังสดาล")?.landmark.key, "kangsadan");
-  assert.equal(findLandmark("ใกล้อาคารวิทยวิภาส")?.landmark.key, "science");
+  assert.equal(findLandmark("ใกล้อาคารวิทยวิภาส")?.landmark.key, "computing");
   assert.ok((findLandmark("ใก้ลโรงพยาบาลศรีนขรินทร์")?.score ?? 0) >= 0.75, "สะกดผิด ศรีนขริน → ศรีนคริน ≥0.75");
   assert.equal(findLandmark("ถนนคนเดินในเมือง"), null);
 });
@@ -81,8 +81,8 @@ const QUERIES: { label: string; params: Parameters<typeof smartSearch>[1]; check
   { label: "12 ชื่อเต็ม: หอพักกาซะลองเพลส", params: { q: "หอพักกาซะลองเพลส" }, check: (r) => r.results[0].id === "d3" ? "ok" : `top1=${r.results[0].id}` },
   { label: "13 คาราโอเกะชื่อหอ: gasalong place", params: { q: "gasalong place" }, check: (r) => r.results[0].id === "d3" ? "ok" : `top1=${r.results[0].id}` },
   { label: "14 คำในชื่อ: วิวดี", params: { q: "วิวดี" }, check: (r) => r.results[0].id === "d8" ? "ok" : `top1=${r.results[0].id}` },
-  { label: "15 แลนด์มาร์ก+รัศมี 0.8 กม. รพ.ศรีนครินทร์", params: { landmark: "รพ.ศรีนครินทร์", maxDistKm: 0.8 }, check: (r) => r.total === 1 && r.results[0].id === "d9" ? "ok" : `total=${r.total} ids=${r.results.map((x) => x.id).join(",")}` },
-  { label: "16 GPS ตรงพิกัดวิทยาศาสตร์ เรียงระยะ", params: { lat: 16.4445, lng: 102.8280, sort: "distance" }, check: (r) => r.results[0].id === "d8" ? "ok" : `top1=${r.results[0].id}` },
+  { label: "15 แลนด์มาร์ก+รัศมี 0.5 กม. รพ.ศรีนครินทร์", params: { landmark: "รพ.ศรีนครินทร์", maxDistKm: 0.5 }, check: (r) => r.total === 1 && r.results[0].id === "d9" ? "ok" : `total=${r.total} ids=${r.results.map((x) => x.id).join(",")}` },
+  { label: "16 GPS ตรงพิกัดวิทยาศาสตร์ เรียงระยะ", params: { lat: 16.4756, lng: 102.8250, sort: "distance" }, check: (r) => r.results[0].id === "d8" ? "ok" : `top1=${r.results[0].id}` },
   {
     label: "17 amenity: แอร์",
     params: { q: "แอร์" },
@@ -166,4 +166,37 @@ test("Phase 4: ระยะทางจากแลนด์มาร์กถ�
   assert.ok(d1 && d1.distKm !== null && d1.distKm < 0.2, `ระยะ d1 จากกังสดาลต้อง <0.2 กม. (ได้ ${d1?.distKm})`);
   const d9dist = smartSearch(db, { landmark: "รพ.ศรีนครินทร์", maxDistKm: 5 }).results.find((x) => x.id === "d9");
   assert.ok(d9dist && d9dist.distKm !== null && d9dist.distKm < 0.2, `ระยะ d9 จาก รพ.ศรีนครินทร์ต้อง <0.2 กม. (ได้ ${d9dist?.distKm})`);
+});
+
+test("Phase 4: ค้นหาค่าน้ำ ค่าไฟ และสิ่งอำนวยความสะดวกหลายรายการ", () => {
+  const e7 = smartSearch(db, { q: "ค่าไฟไม่เกิน 7" });
+  assert.equal(e7.results[0]?.id, "d1");
+  assert.equal(e7.total, 1);
+
+  const wFlat = smartSearch(db, { q: "น้ำเหมา" });
+  assert.equal(wFlat.results[0]?.id, "d1");
+
+  const multiAmen = smartSearch(db, { q: "พัดลม ตู้เย็น เครื่องทำน้ำอุ่น" });
+  assert.equal(multiAmen.results[0]?.id, "d2");
+  assert.equal(multiAmen.total, 1);
+
+  const structured = smartSearch(db, { amenities: ["ทีวี", "ตู้เย็น"], maxElectric: 8, maxWater: 30 });
+  assert.equal(structured.results[0]?.id, "d2");
+  assert.equal(structured.total, 1);
+});
+
+test("Phase 4: แลนด์มาร์กครบ 35 จุด (21 คณะ/วิทยาลัย มข. + 8 ย่าน/ประตู + 6 ศูนย์กลาง)", () => {
+  assert.equal(LANDMARKS.length, 35);
+  assert.equal(LANDMARKS.filter((l) => l.category === "faculty").length, 21);
+  assert.equal(findLandmark("วิทยาลัยการคอมพิวเตอร์")?.landmark.key, "computing");
+  assert.equal(findLandmark("cp")?.landmark.key, "computing");
+  assert.equal(findLandmark("คณะแพทยศาสตร์")?.landmark.key, "medicine");
+  assert.equal(findLandmark("kkbs")?.landmark.key, "kkbs");
+  assert.equal(findLandmark("นิติศาสตร์")?.landmark.key, "law");
+  assert.equal(findLandmark("cola")?.landmark.key, "cola");
+  assert.equal(findLandmark("kkuic")?.landmark.key, "kkuic");
+  assert.equal(findLandmark("โคลัมโบ")?.landmark.key, "columbo");
+  assert.equal(findLandmark("ประตูมอดินแดง")?.landmark.key, "modindaeng_gate");
+  assert.equal(findLandmark("หอสมุดกลาง")?.landmark.key, "library");
+  assert.equal(findLandmark("อุทยานวิทย์")?.landmark.key, "science_park");
 });

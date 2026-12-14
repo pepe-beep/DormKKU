@@ -3,6 +3,7 @@
 import { load } from "cheerio";
 import type { CrawlContext, CrawlStats, RawDormRecord } from "./types.js";
 import { parseThaiDate } from "./validators.js";
+import { isPlaceholderImage } from "./geoZone.js";
 
 const BASE = "https://dorm.kku.ac.th";
 
@@ -12,8 +13,8 @@ export function parseDormCenterLinks(html: string): string[] {
   const paths = new Set<string>();
   $("a[href*=\"/dorm-\"]").each((_, a) => {
     const href = $(a).attr("href") ?? "";
-    const m = href.match(/\/dorm-(\d+)(?:-\d+)?\/?$/);
-    if (m) paths.add(`/dorm-${m[1]}/`);
+    const m = href.match(/(\/dorm-\d+(?:-\d+)?)\/?$/);
+    if (m) paths.add(`${m[1]}/`);
   });
   return [...paths];
 }
@@ -37,21 +38,34 @@ export function parseDormKkuDetail(html: string): Partial<RawDormRecord> {
       return true;
     })
     .slice(0, 12);
+  const images: string[] = [];
+  $("img[src]").each((_, el) => {
+    const src = ($(el).attr("src") ?? "").trim();
+    if (!/\/uploads\//.test(src) || isPlaceholderImage(src)) return;
+    if (!images.includes(src) && images.length < 12) images.push(src);
+  });
+  const hasIncludedUtil = /รวมค่าไฟฟ้าและน้ำประปา|รวมค่าน้ำ/.test(text);
+  const extra: Record<string, string> = {};
+  if (rooms > 0) extra["จำนวนห้อง"] = `${rooms} ห้อง`;
+  if (perRoom > 0) extra["จำนวนผู้พัก"] = `ห้องละ ${perRoom} คน`;
+
   return {
     name: $("h1").first().text().trim(),
     address: "123 ม.16 ถ.มิตรภาพ ต.ในเมือง อ.เมือง จ.ขอนแก่น 40002",
     genderPolicy,
     dormType: "kku_central",
     monthlyEquivMin: semesterFee ? Math.round(semesterFee / 5) : null,
+    waterRate: hasIncludedUtil ? "รวมในค่าหอพัก" : "",
+    electricRate: hasIncludedUtil ? "รวมในค่าหอพัก" : "",
     lat: null,
     lng: null,
-    imageUrl: "",
+    imageUrl: images[0] ?? "",
+    images,
     amenities,
+    extra,
     availabilityStatus: "unverified",
     availabilitySource: "",
     sourceUpdatedAt: null,
-    ...(rooms ? { leaseMinMonths: null } : {}),
-    ...(rooms ? {} : {}),
   };
 }
 
@@ -93,7 +107,7 @@ export const dormkkuOfficialAdapter = {
             name,
             zone: "รอบ มข. (หอเครือข่าย มข.)",
             address: "",
-            genderPolicy: "female",
+            genderPolicy: /หญิง/.test(name) ? "female" : /ชาย/.test(name) ? "male" : "any",
             dormType: "kku_network",
             priceMin: prices.length ? Math.min(...prices) : null,
             priceMax: prices.length ? Math.max(...prices) : null,
@@ -123,7 +137,7 @@ export const dormkkuOfficialAdapter = {
           const detailRes = await ctx.http.fetchText(`${BASE}${link}`);
           if (detailRes.status !== 200) throw new Error(`HTTP ${detailRes.status}`);
           const parsed = parseDormKkuDetail(detailRes.body);
-          const num = link.replace(/[^0-9]/g, "");
+          const num = link.match(/\/dorm-(\d+)/)?.[1] ?? link.replace(/[^0-9]/g, "");
           const name = parsed.name || `หอพัก มข. ${num}`;
           const record: RawDormRecord = {
             sourceName: "dormkku_official",
@@ -137,13 +151,15 @@ export const dormkkuOfficialAdapter = {
             priceMin: null,
             priceMax: null,
             monthlyEquivMin: parsed.monthlyEquivMin ?? null,
-            waterRate: "", electricRate: "", deposit: "",
+            waterRate: parsed.waterRate ?? "", electricRate: parsed.electricRate ?? "", deposit: "",
             leaseMinMonths: null,
             // ห้ามใส่เบอร์ศูนย์กลาง 043202841 — เบอร์กลางไม่ใช่ key เฉพาะหอ
             // (บั๊กจริงตอน smoke: phone-dedupe กลืน 5 หอส่วนกลางเป็นหอเดียว)
             phone: "", lineId: "", lat: parsed.lat ?? null, lng: parsed.lng ?? null,
             imageUrl: parsed.imageUrl ?? "",
+            images: parsed.images ?? [],
             amenities: parsed.amenities ?? [],
+            extra: parsed.extra ?? {},
             availabilityStatus: "unverified", availabilitySource: "", sourceUpdatedAt: null,
           };
           const r = upsert(ctx, record);

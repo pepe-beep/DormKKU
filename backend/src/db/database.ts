@@ -18,6 +18,13 @@ function resolveSchemaPath(): string {
 export function initSchema(db: DatabaseSync): void {
   const schemaSql = fs.readFileSync(resolveSchemaPath(), "utf8");
   db.exec(schemaSql);
+  const cols = new Set(
+    (db.prepare("PRAGMA table_info(dorms)").all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!cols.has("images_json")) db.exec("ALTER TABLE dorms ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]';");
+  if (!cols.has("description")) db.exec("ALTER TABLE dorms ADD COLUMN description TEXT NOT NULL DEFAULT '';");
+  if (!cols.has("extra_json")) db.exec("ALTER TABLE dorms ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}';");
+  if (!cols.has("rooms_json")) db.exec("ALTER TABLE dorms ADD COLUMN rooms_json TEXT NOT NULL DEFAULT '[]';");
 }
 
 export function openDatabase(dbPath: string = config.dbPath): DatabaseSync {
@@ -29,6 +36,7 @@ export function openDatabase(dbPath: string = config.dbPath): DatabaseSync {
   db.exec("PRAGMA foreign_keys = ON;");
   if (!isMemory) {
     db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA busy_timeout = 5000;");
   }
   initSchema(db);
   return db;

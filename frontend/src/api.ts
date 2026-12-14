@@ -4,6 +4,8 @@ import { buildQuery, type SearchFilters } from "./logic/format.js";
 export interface Landmark {
   key: string;
   name: string;
+  shortName?: string;
+  category?: "zone" | "faculty" | "hub";
   lat: number;
   lng: number;
 }
@@ -26,7 +28,11 @@ export interface Dorm {
   lat: number | null;
   lng: number | null;
   image_url: string;
+  images_json?: string;
   amenities_json: string;
+  description?: string;
+  extra_json?: string;
+  rooms_json?: string;
   availability_status: string;
   availability_source: string;
   freshness_tier: string;

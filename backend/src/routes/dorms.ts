@@ -20,6 +20,9 @@ const listQuerySchema = z.object({
   lng: z.coerce.number().min(-180).max(180).optional(),
   landmark: z.string().max(100).optional(),
   maxDistKm: z.coerce.number().nonnegative().max(50).optional(),
+  amenities: z.string().max(300).optional(),
+  maxElectric: z.coerce.number().positive().max(50).optional(),
+  maxWater: z.coerce.number().positive().max(1000).optional(),
   sort: z.custom<SortMode>((v) => SORTS.includes(v as SortMode)).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
@@ -37,7 +40,14 @@ export function dormsRouter(db: DatabaseSync): Router {
 
   router.get("/api/landmarks", (_req, res) => {
     res.json({
-      landmarks: LANDMARKS.map((l) => ({ key: l.key, name: l.name, lat: l.lat, lng: l.lng })),
+      landmarks: LANDMARKS.map((l) => ({
+        key: l.key,
+        name: l.name,
+        shortName: l.shortName,
+        category: l.category,
+        lat: l.lat,
+        lng: l.lng,
+      })),
     });
   });
 
@@ -78,7 +88,10 @@ export function dormsRouter(db: DatabaseSync): Router {
       return;
     }
     const p = parsed.data;
-    const params: SmartSearchParams = { ...p, sort: p.sort };
+    const amenities = p.amenities
+      ? p.amenities.split(",").map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    const params: SmartSearchParams = { ...p, amenities, sort: p.sort };
     const result = smartSearch(db, params);
     res.json({
       total: result.total,

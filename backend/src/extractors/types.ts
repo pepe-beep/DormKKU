@@ -13,7 +13,16 @@ export type SourceName =
   | "renthub"
   | "dormkku_official"
   | "rentkrub"
-  | "nayoo";
+  | "nayoo"
+  | "propertyhub";
+
+export interface DormRoomInfo {
+  name: string;
+  sizeSqm?: string;
+  monthlyPrice?: string;
+  dailyPrice?: string;
+  availability?: "vacant" | "full" | "unverified";
+}
 
 /** ข้อมูลดิบ 1 หอ จาก 1 แหล่ง — adapter ต้องเติมให้ครบทุกฟิลด์ที่แหล่งนั้นมี (ที่เหลือ null/ค่าว่าง) */
 export interface RawDormRecord {
@@ -40,7 +49,11 @@ export interface RawDormRecord {
   lat: number | null;
   lng: number | null;
   imageUrl: string;
+  images?: string[];
   amenities: string[];
+  description?: string;
+  extra?: Record<string, string>;
+  rooms?: DormRoomInfo[];
   availabilityStatus: AvailabilityStatus;
   /** เว็บ/ระบบที่ให้สถานะนี้ (ว่าง → ระบุแหล่ง, ไม่รู้ → ค่าว่าง) */
   availabilitySource: string;

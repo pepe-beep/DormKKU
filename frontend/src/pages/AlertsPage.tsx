@@ -119,11 +119,25 @@ export function AlertsPage() {
             ใกล้แลนด์มาร์ก
             <select value={form.landmarkKey} onChange={(e) => setForm({ ...form, landmarkKey: e.target.value })} data-testid="alert-landmark">
               <option value="">ไม่ระบุ</option>
-              {landmarks.map((l) => (
-                <option key={l.key} value={l.key}>
-                  {l.name}
-                </option>
-              ))}
+              {(
+                [
+                  ["zone", "ย่าน / ประตู มข."],
+                  ["faculty", "คณะและวิทยาลัย มข."],
+                  ["hub", "ศูนย์กลาง / โรงพยาบาล"],
+                ] as const
+              ).map(([cat, label]) => {
+                const items = landmarks.filter((l) => (l.category ?? "zone") === cat);
+                if (items.length === 0) return null;
+                return (
+                  <optgroup key={cat} label={label}>
+                    {items.map((l) => (
+                      <option key={l.key} value={l.key}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </label>
           {form.landmarkKey && (

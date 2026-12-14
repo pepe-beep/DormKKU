@@ -4,6 +4,7 @@
 // ไม่มีเบอร์/พิกัดในการ์ด → เก็บเป็นค่าว่าง (ซื่อสัตย์) · pagination ?page=N
 import { load } from "cheerio";
 import type { CrawlContext, CrawlStats, RawDormRecord } from "./types.js";
+import { inferZoneFromText, isNearKKU, isPlaceholderImage } from "./geoZone.js";
 
 const LIST_URL =
   "https://www.rentkrub.com/ที่พัก/อำเภอ/อพาร์ทเม้นท์-ห้องพัก-หอพัก/เมืองขอนแก่น";
@@ -15,6 +16,7 @@ export interface RentKrubCard {
   address: string;
   priceMin: number | null;
   imageUrl: string;
+  images?: string[];
 }
 
 /** parse การ์ด SSR ทั้งหมดใน 1 หน้า list (ไม่แตะหน้า detail เพราะ robots ห้าม) */
@@ -28,7 +30,12 @@ export function parseRentKrubCards(html: string): RentKrubCard[] {
     const address = card.find(".rk-listing__loc span").first().text().trim();
     const priceRaw = card.find(".rk-listing__tile--price b").first().text().trim();
     const price = priceRaw ? Number(priceRaw.replace(/,/g, "")) : null;
-    const imageUrl = card.find("img[data-src]").first().attr("data-src") ?? "";
+    const imgs: string[] = [];
+    card.find("img").each((_, imgEl) => {
+      const s = ($(imgEl).attr("src") || $(imgEl).attr("data-src") || "").trim();
+      if (s && !isPlaceholderImage(s) && !imgs.includes(s) && imgs.length < 12) imgs.push(s);
+    });
+    const imageUrl = imgs[0] ?? "";
     if (id && name) {
       cards.push({
         externalId: id,
@@ -36,6 +43,7 @@ export function parseRentKrubCards(html: string): RentKrubCard[] {
         address,
         priceMin: price !== null && Number.isFinite(price) ? price : null,
         imageUrl,
+        images: imgs,
       });
     }
   });
@@ -89,12 +97,16 @@ export const rentkrubAdapter = {
     // 2) บันทึกต่อการ์ด — ไม่มีเบอร์/พิกัดใน list (detail ห้ามตาม robots) → ค่าว่างตามความจริง
     for (const c of cards.slice(0, ctx.limit)) {
       try {
+        if (!isNearKKU(null, null, `${c.address} ${c.name}`)) {
+          stats.itemsSkipped += 1;
+          continue;
+        }
         const record: RawDormRecord = {
           sourceName: "rentkrub",
           sourceExternalId: `rk-${c.externalId}`,
           sourceUrl: c.sourceUrl,
           name: c.name,
-          zone: "รอบ มข.",
+          zone: inferZoneFromText(`${c.address} ${c.name}`) || "รอบ มข.",
           address: c.address,
           genderPolicy: "any",
           dormType: "private",
@@ -107,6 +119,7 @@ export const rentkrubAdapter = {
           lat: null,
           lng: null,
           imageUrl: c.imageUrl,
+          images: c.images ?? [],
           amenities: [],
           availabilityStatus: "unverified",
           availabilitySource: "",
